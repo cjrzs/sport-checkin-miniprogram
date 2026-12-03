@@ -1,0 +1,43 @@
+{
+  "pages": [
+    "pages/today/today",
+    "pages/plans/plans",
+    "pages/group/group"
+  ],
+  "window": {
+    "backgroundColor": "#F5F7FA",
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "navigationBarTitleText": "律动打卡",
+    "navigationBarTextStyle": "black"
+  },
+  "tabBar": {
+    "color": "#94A3B8",
+    "selectedColor": "#07C160",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/today/today",
+        "text": "今日打卡",
+        "iconPath": "images/tab/today.png",
+        "selectedIconPath": "images/tab/today-active.png"
+      },
+      {
+        "pagePath": "pages/plans/plans",
+        "text": "运动计划",
+        "iconPath": "images/tab/plans.png",
+        "selectedIconPath": "images/tab/plans-active.png"
+      },
+      {
+        "pagePath": "pages/group/group",
+        "text": "群打卡圈",
+        "iconPath": "images/tab/group.png",
+        "selectedIconPath": "images/tab/group-active.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

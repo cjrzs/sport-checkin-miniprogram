@@ -1,0 +1,153 @@
+/**
+ * 全局样式 - 律动打卡微信小程序
+ */
+page {
+  background-color: #F5F7FA;
+  color: #0F172A;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+view, text, scroll-view, input, textarea, button {
+  box-sizing: border-box;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  line-height: inherit;
+  background-color: transparent;
+  font-weight: normal;
+}
+
+button::after {
+  border: none;
+}
+
+.page-container {
+  min-height: 100vh;
+  padding: 24rpx 28rpx 48rpx;
+}
+
+/* 通用卡片 */
+.card {
+  background-color: #FFFFFF;
+  border-radius: 36rpx;
+  padding: 30rpx;
+  border: 1rpx solid #EEF2F6;
+  box-shadow: 0 4rpx 20rpx rgba(15, 23, 42, 0.03);
+}
+
+/* 分类色徽章 */
+.cat-run { background-color: #FFF7ED; color: #EA580C; }
+.cat-gym { background-color: #EEF2FF; color: #4F46E5; }
+.cat-hike { background-color: #ECFDF5; color: #059669; }
+.cat-ball { background-color: #FFFBEB; color: #D97706; }
+.cat-cycle { background-color: #ECFEFF; color: #0891B2; }
+.cat-swim { background-color: #F0F9FF; color: #0284C7; }
+.cat-yoga { background-color: #FAF5FF; color: #9333EA; }
+.cat-hiit { background-color: #FFF1F2; color: #E11D48; }
+
+/* 弹窗蒙层与底部抽屉 */
+.modal-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background-color: rgba(15, 23, 42, 0.48);
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.modal-mask-center {
+  justify-content: center;
+  align-items: center;
+  padding: 40rpx;
+}
+
+.bottom-sheet {
+  background-color: #FFFFFF;
+  border-top-left-radius: 44rpx;
+  border-top-right-radius: 44rpx;
+  padding: 24rpx 36rpx calc(44rpx + env(safe-area-inset-bottom));
+  max-height: 86vh;
+  overflow-y: auto;
+  width: 100%;
+}
+
+.sheet-handle {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background-color: #E2E8F0;
+  margin: 0 auto 24rpx;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 28rpx;
+}
+
+.sheet-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.sheet-subtitle {
+  font-size: 24rpx;
+  color: #64748B;
+  margin-top: 6rpx;
+}
+
+.close-btn {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background-color: #F1F5F9;
+  color: #64748B;
+  font-size: 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.primary-btn {
+  width: 100%;
+  height: 92rpx;
+  border-radius: 28rpx;
+  background-color: #07C160;
+  color: #FFFFFF;
+  font-size: 30rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12rpx 28rpx rgba(7, 193, 96, 0.25);
+}
+
+.primary-btn:active {
+  background-color: #06AD56;
+  transform: scale(0.98);
+}
+
+.secondary-btn {
+  width: 100%;
+  height: 84rpx;
+  border-radius: 26rpx;
+  background-color: #F1F5F9;
+  color: #334155;
+  font-size: 28rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

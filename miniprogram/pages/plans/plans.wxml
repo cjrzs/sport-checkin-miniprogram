@@ -1,0 +1,196 @@
+<!-- miniprogram/pages/plans/plans.wxml -->
+<view class="page-container">
+
+  <!-- 顶部新建计划入口 -->
+  <view class="card header-card">
+    <view>
+      <view class="header-title">自定义运动计划</view>
+      <view class="header-sub">支持 8 大运动分类 · 按周/按月循环安排</view>
+    </view>
+    <view class="create-btn" bindtap="openCreateModal">+ 新建计划</view>
+  </view>
+
+  <!-- 8 大运动分类筛选条 -->
+  <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
+    <view class="filter-row">
+      <view
+        data-cat="all"
+        bindtap="setFilter"
+        class="filter-pill {{filterCategory === 'all' ? 'filter-pill-active' : ''}}"
+      >
+        全部 ({{totalCount}})
+      </view>
+      <view
+        wx:for="{{filterCategories}}"
+        wx:key="id"
+        data-cat="{{item.id}}"
+        bindtap="setFilter"
+        class="filter-pill {{filterCategory === item.id ? 'filter-pill-active' : ''}}"
+      >
+        <text>{{item.emoji}}</text>
+        <text>{{item.name}}</text>
+        <text wx:if="{{item.count > 0}}" class="filter-num">({{item.count}})</text>
+      </view>
+    </view>
+  </scroll-view>
+
+  <!-- 空态 -->
+  <view wx:if="{{filteredPlans.length === 0}}" class="card empty-card">
+    <view class="empty-emoji">{{emptyEmoji}}</view>
+    <view class="empty-title">该分类下暂无计划</view>
+    <view class="empty-sub">点击下方按钮添加一个专属运动计划</view>
+    <view class="create-btn inline-btn" bindtap="openCreateModalForCurrent">+ 添加计划</view>
+  </view>
+
+  <!-- 计划列表 -->
+  <view wx:else class="plan-list">
+    <view
+      wx:for="{{filteredPlans}}"
+      wx:key="id"
+      class="card plan-item {{item.active ? '' : 'plan-item-paused'}}"
+    >
+      <view class="plan-main">
+        <view class="plan-left">
+          <view class="plan-icon {{item.catCls}}">{{item.catEmoji}}</view>
+          <view class="plan-info">
+            <view class="plan-tags">
+              <text class="tag {{item.catCls}}">{{item.catName}}</text>
+              <text class="tag tag-gray">{{item.cycleType === 'weekly' ? '🔁 ' : '📅 '}}{{item.cycleLabel}}</text>
+            </view>
+            <view class="plan-name">{{item.name}}</view>
+            <view class="plan-target">{{item.target}}</view>
+          </view>
+        </view>
+        <switch
+          checked="{{item.active}}"
+          color="#07C160"
+          data-id="{{item.id}}"
+          bindchange="togglePlanActive"
+        />
+      </view>
+
+      <view class="plan-footer">
+        <text class="status-text {{item.active ? 'status-on' : 'status-off'}}">
+          {{item.active ? (item.forToday ? '● 今日执行中' : '● 计划已启用') : '○ 已暂停'}}
+        </text>
+        <view class="footer-actions">
+          <text
+            wx:if="{{item.active && !item.forToday}}"
+            class="action-green"
+            data-id="{{item.id}}"
+            bindtap="addPlanToToday"
+          >
+            加入今日
+          </text>
+          <text class="action-red" data-id="{{item.id}}" bindtap="deletePlan">删除</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 新建健身计划底部弹窗 ================= -->
+  <view wx:if="{{showCreateModal}}" class="modal-mask" bindtap="closeCreateModal">
+    <view class="bottom-sheet" catchtap="noop">
+      <view class="sheet-handle"></view>
+      <view class="sheet-header">
+        <view class="sheet-title">新建健身计划</view>
+        <view class="close-btn" bindtap="closeCreateModal">✕</view>
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">1. 选择运动大类</view>
+        <view class="cat-grid">
+          <view
+            wx:for="{{categories}}"
+            wx:key="id"
+            data-id="{{item.id}}"
+            bindtap="selectFormCategory"
+            class="cat-option {{form.categoryId === item.id ? 'cat-option-active ' + item.cls : ''}}"
+          >
+            <text class="cat-option-emoji">{{item.emoji}}</text>
+            <text class="cat-option-name">{{item.name}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">2. 计划名称</view>
+        <input
+          class="text-input"
+          value="{{form.name}}"
+          bindinput="onNameInput"
+          placeholder="例如：夜跑 5 公里 / 哑铃全身塑形"
+          maxlength="30"
+        />
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">目标详情（可选）</view>
+        <input
+          class="text-input"
+          value="{{form.target}}"
+          bindinput="onTargetInput"
+          placeholder="例如：配速 6 分钟内，结束后拉伸 10 分钟"
+          maxlength="50"
+        />
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">3. 设定循环周期</view>
+        <view class="segment">
+          <view
+            data-mode="weekly"
+            bindtap="switchCycleMode"
+            class="seg-item {{form.cycleType === 'weekly' ? 'seg-item-active' : ''}}"
+          >
+            按周循环
+          </view>
+          <view
+            data-mode="monthly"
+            bindtap="switchCycleMode"
+            class="seg-item {{form.cycleType === 'monthly' ? 'seg-item-active' : ''}}"
+          >
+            按月循环
+          </view>
+        </view>
+
+        <!-- 按周选择 -->
+        <view wx:if="{{form.cycleType === 'weekly'}}" class="week-row">
+          <view
+            wx:for="{{weekdayItems}}"
+            wx:key="id"
+            data-day="{{item.id}}"
+            bindtap="toggleWeekday"
+            class="week-pill {{item.selected ? 'week-pill-active' : ''}}"
+          >
+            {{item.label}}
+          </view>
+        </view>
+
+        <!-- 按月选择 -->
+        <view wx:else class="month-grid">
+          <view
+            wx:for="{{monthDateItems}}"
+            wx:key="num"
+            data-num="{{item.num}}"
+            bindtap="toggleMonthDate"
+            class="month-cell {{item.selected ? 'month-cell-active' : ''}}"
+          >
+            {{item.num}}
+          </view>
+        </view>
+      </view>
+
+      <view class="today-toggle-box">
+        <view>
+          <view class="toggle-title">立即加入「今日打卡」</view>
+          <view class="toggle-sub">开启后可立刻在首页执行并打卡</view>
+        </view>
+        <switch checked="{{form.addToToday}}" color="#07C160" bindchange="onAddToTodayChange" />
+      </view>
+
+      <view class="primary-btn" bindtap="savePlan">保存计划</view>
+    </view>
+  </view>
+
+</view>
