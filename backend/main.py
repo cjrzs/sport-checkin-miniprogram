@@ -8,7 +8,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from backend.config import CORS_ALLOW_ORIGINS
+from backend.daily_state import (
+    format_date_key,
+    get_beijing_today,
+    normalize_groups_for_date,
+    normalize_plans_for_date,
+)
 from backend.db import get_conn, init_db
+from backend.text_utils import (
+    extract_avatar_symbol,
+    resolve_avatar_text,
+    sanitize_json_value,
+    sanitize_text,
+)
 from backend.wechat import (
     check_text_safety,
     code2session,
@@ -94,8 +106,7 @@ class ToggleLikeRequest(BaseModel):
 
 
 def _avatar_char(name: str, fallback: str = "运") -> str:
-    s = (name or "").strip()
-    return s[-1] if s else fallback
+    return extract_avatar_symbol(name, fallback)
 
 
 def _format_feed_row(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -135,8 +146,8 @@ def wechat_login(req: WechatLoginRequest) -> Dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    default_name = (req.nickname or "").strip() or f"运动搭子{openid[-4:]}"
-    default_avatar = (req.avatarText or "").strip() or _avatar_char(default_name)
+    default_name = sanitize_text(req.nickname).strip() or f"运动搭子{openid[-4:]}"
+    default_avatar = resolve_avatar_text(req.avatarText, default_name)
 
     with get_conn() as conn:
         with conn.cursor() as cur:
@@ -147,11 +158,81 @@ def wechat_login(req: WechatLoginRequest) -> Dict[str, Any]:
                 ON CONFLICT (openid) DO UPDATE
                 SET updated_at = NOW()
                 RETURNING openid, nickname, avatar_text, plans_json, groups_json,
-                          selected_group_id, auto_sync_group_card, publish_to_public
+                          plans_date_key, selected_group_id, auto_sync_group_card,
+                          publish_to_public
                 """,
                 (openid, default_name, default_avatar),
             )
             user_row = cur.fetchone()
+
+            today_date = get_beijing_today()
+            today_key = format_date_key(today_date)
+            raw_plans = user_row["plans_json"] if isinstance(user_row["plans_json"], list) else []
+            raw_groups = (
+                user_row["groups_json"] if isinstance(user_row["groups_json"], list) else []
+            )
+
+            cur.execute(
+                """
+                SELECT plan_name, category_id, actual_text, is_custom, mood, time_str
+                FROM checkins
+                WHERE openid = %s AND date_key = %s
+                ORDER BY created_at DESC
+                """,
+                (openid, today_key),
+            )
+            today_checkins = cur.fetchall()
+
+            group_ids = [
+                str(group.get("id") or "").strip()
+                for group in raw_groups
+                if isinstance(group, dict) and str(group.get("id") or "").strip()
+            ]
+            today_cards_by_group: Dict[str, Dict[str, Any]] = {}
+            if group_ids:
+                cur.execute(
+                    """
+                    SELECT group_id, activity_id, member_count, room_limit
+                    FROM group_daily_cards
+                    WHERE date_key = %s AND group_id = ANY(%s)
+                    """,
+                    (today_key, group_ids),
+                )
+                today_cards_by_group = {row["group_id"]: row for row in cur.fetchall()}
+
+            plans, plans_changed = normalize_plans_for_date(
+                raw_plans,
+                user_row.get("plans_date_key") or "",
+                today_date,
+                today_checkins,
+            )
+            groups, groups_changed = normalize_groups_for_date(
+                raw_groups,
+                today_date,
+                today_cards_by_group,
+            )
+
+            if (
+                plans_changed
+                or groups_changed
+                or (user_row.get("plans_date_key") or "") != today_key
+            ):
+                cur.execute(
+                    """
+                    UPDATE users
+                    SET plans_json = %s::jsonb,
+                        groups_json = %s::jsonb,
+                        plans_date_key = %s,
+                        updated_at = NOW()
+                    WHERE openid = %s
+                    """,
+                    (
+                        json.dumps(plans, ensure_ascii=False),
+                        json.dumps(groups, ensure_ascii=False),
+                        today_key,
+                        openid,
+                    ),
+                )
 
             cur.execute(
                 """
@@ -170,8 +251,8 @@ def wechat_login(req: WechatLoginRequest) -> Dict[str, Any]:
             "name": user_row["nickname"],
             "avatarText": user_row["avatar_text"],
         },
-        "plans": user_row["plans_json"] if isinstance(user_row["plans_json"], list) else [],
-        "groups": user_row["groups_json"] if isinstance(user_row["groups_json"], list) else [],
+        "plans": plans,
+        "groups": groups,
         "selectedGroupId": user_row["selected_group_id"] or "",
         "autoSyncGroupCard": bool(user_row["auto_sync_group_card"]),
         "publishToPublic": bool(user_row["publish_to_public"]),
@@ -186,8 +267,9 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
     if not openid:
         raise HTTPException(status_code=400, detail="缺少 openid")
 
+    nick: Optional[str] = None
     if req.nickname is not None:
-        nick = req.nickname.strip()
+        nick = sanitize_text(req.nickname).strip()
         if not nick:
             raise HTTPException(status_code=400, detail="昵称不能为空")
         if len(nick) > 20:
@@ -209,14 +291,24 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
             cur.execute("SELECT * FROM users WHERE openid = %s", (openid,))
             row = cur.fetchone()
 
-            nickname = req.nickname.strip() if req.nickname is not None else row["nickname"]
-            avatar_text = (
-                req.avatarText.strip()
-                if req.avatarText
-                else (_avatar_char(nickname) if req.nickname is not None else row["avatar_text"])
+            nickname = nick if nick is not None else sanitize_text(row["nickname"])
+            if req.avatarText is not None:
+                avatar_text = resolve_avatar_text(req.avatarText, nickname)
+            elif req.nickname is not None:
+                avatar_text = extract_avatar_symbol(nickname)
+            else:
+                avatar_text = resolve_avatar_text(row["avatar_text"], nickname)
+            plans_json = sanitize_json_value(
+                req.plans if req.plans is not None else row["plans_json"]
             )
-            plans_json = req.plans if req.plans is not None else row["plans_json"]
-            groups_json = req.groups if req.groups is not None else row["groups_json"]
+            plans_date_key = (
+                format_date_key(get_beijing_today())
+                if req.plans is not None
+                else row.get("plans_date_key") or ""
+            )
+            groups_json = sanitize_json_value(
+                req.groups if req.groups is not None else row["groups_json"]
+            )
             selected_group_id = (
                 req.selectedGroupId if req.selectedGroupId is not None else row["selected_group_id"]
             )
@@ -235,6 +327,7 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
                 SET nickname = %s,
                     avatar_text = %s,
                     plans_json = %s::jsonb,
+                    plans_date_key = %s,
                     groups_json = %s::jsonb,
                     selected_group_id = %s,
                     auto_sync_group_card = %s,
@@ -246,6 +339,7 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
                     nickname,
                     avatar_text,
                     json.dumps(plans_json, ensure_ascii=False),
+                    plans_date_key,
                     json.dumps(groups_json, ensure_ascii=False),
                     selected_group_id,
                     auto_sync,
@@ -263,7 +357,8 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
 @app.post("/api/group-card/prepare")
 def prepare_group_card(req: PrepareCardRequest) -> Dict[str, Any]:
     """方案 1：获取或创建某个微信群今日的动态消息 activity_id"""
-    safe, msg = check_text_safety(req.groupName, openid=req.openid, scene=1)
+    group_name = sanitize_text(req.groupName)
+    safe, msg = check_text_safety(group_name, openid=req.openid, scene=1)
     if not safe:
         raise HTTPException(status_code=400, detail=msg)
 
@@ -312,7 +407,7 @@ def prepare_group_card(req: PrepareCardRequest) -> Dict[str, Any]:
                 (
                     doc_id,
                     req.groupId,
-                    req.groupName,
+                    group_name,
                     req.dateKey,
                     activity_id,
                     expiration_time,
@@ -344,7 +439,13 @@ def create_checkin(req: CreateCheckinRequest) -> Dict[str, Any]:
     if not openid:
         raise HTTPException(status_code=400, detail="缺少用户 openid")
 
-    combined_text = f"{req.record.userName} {req.record.planName} {req.record.actualText}"
+    user_name = sanitize_text(req.record.userName)
+    plan_name = sanitize_text(req.record.planName)
+    actual_text = sanitize_text(req.record.actualText)
+    mood = sanitize_text(req.record.mood)
+    group_name = sanitize_text(req.groupName)
+    avatar_text = resolve_avatar_text(req.record.avatarText, user_name)
+    combined_text = f"{user_name} {plan_name} {actual_text}"
     safe, msg = check_text_safety(combined_text, openid=openid, scene=2)
     if not safe:
         raise HTTPException(status_code=400, detail=msg)
@@ -383,13 +484,13 @@ def create_checkin(req: CreateCheckinRequest) -> Dict[str, Any]:
                 """,
                 (
                     openid,
-                    req.record.userName,
-                    req.record.avatarText or _avatar_char(req.record.userName),
+                    user_name,
+                    avatar_text,
                     req.record.categoryId,
-                    req.record.planName,
-                    req.record.actualText,
+                    plan_name,
+                    actual_text,
                     req.record.isCustom,
-                    req.record.mood,
+                    mood,
                     total_days,
                     req.record.time,
                     req.dateKey,
@@ -432,7 +533,7 @@ def create_checkin(req: CreateCheckinRequest) -> Dict[str, Any]:
                         WHERE doc_id = %s
                         """,
                         (
-                            req.groupName,
+                            group_name,
                             json.dumps(checked_users, ensure_ascii=False),
                             final_member_count,
                             final_room_limit,
@@ -451,7 +552,7 @@ def create_checkin(req: CreateCheckinRequest) -> Dict[str, Any]:
                         (
                             doc_id,
                             group_id,
-                            req.groupName or "运动打卡群",
+                            group_name or "运动打卡群",
                             req.dateKey,
                             activity_id,
                             final_room_limit,

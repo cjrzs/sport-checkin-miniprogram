@@ -29,6 +29,7 @@ def init_db() -> None:
         nickname TEXT NOT NULL DEFAULT '运动搭子',
         avatar_text TEXT NOT NULL DEFAULT '运',
         plans_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        plans_date_key TEXT NOT NULL DEFAULT '',
         groups_json JSONB NOT NULL DEFAULT '[]'::jsonb,
         selected_group_id TEXT NOT NULL DEFAULT '',
         auto_sync_group_card BOOLEAN NOT NULL DEFAULT TRUE,
@@ -38,6 +39,7 @@ def init_db() -> None:
     );
 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS plans_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS plans_date_key TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS groups_json JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_group_id TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_sync_group_card BOOLEAN NOT NULL DEFAULT TRUE;
