@@ -2,7 +2,8 @@
   "pages": [
     "pages/today/today",
     "pages/plans/plans",
-    "pages/group/group"
+    "pages/group/group",
+    "pages/history/history"
   ],
   "window": {
     "backgroundColor": "#F5F7FA",

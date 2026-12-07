@@ -134,6 +134,17 @@ function toggleCheckinLike(checkinId, openid) {
   });
 }
 
+function fetchMyCheckins({ openid = '', categoryId = 'all', dateKey = '', limit = 30, offset = 0 }) {
+  const q = [
+    `openid=${encodeURIComponent(openid)}`,
+    `categoryId=${encodeURIComponent(categoryId)}`,
+    `dateKey=${encodeURIComponent(dateKey)}`,
+    `limit=${encodeURIComponent(limit)}`,
+    `offset=${encodeURIComponent(offset)}`
+  ].join('&');
+  return request(`/api/checkins/mine?${q}`, { method: 'GET' });
+}
+
 module.exports = {
   getApiBaseUrl,
   getCachedOpenid,
@@ -144,6 +155,7 @@ module.exports = {
   createCheckin,
   fetchPublicFeed,
   fetchGroupFeed,
+  fetchMyCheckins,
   toggleCheckinLike,
   request
 };

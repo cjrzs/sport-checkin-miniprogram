@@ -1,0 +1,110 @@
+<!-- miniprogram/pages/history/history.wxml -->
+<view class="page-container">
+
+  <!-- ================= 顶部个人统计概览卡 ================= -->
+  <view class="stats-card">
+    <view class="stats-glow"></view>
+    <view class="stats-head">
+      <view class="stats-title">我的运动足迹</view>
+      <view class="stats-sub">包含公开与仅自己可见的全部记录</view>
+    </view>
+    <view class="stats-grid">
+      <view class="stat-item">
+        <view class="stat-value">{{summary.totalDays}}</view>
+        <view class="stat-label">总打卡天数</view>
+      </view>
+      <view class="stat-divider"></view>
+      <view class="stat-item">
+        <view class="stat-value">{{summary.totalCheckins}}</view>
+        <view class="stat-label">累计打卡次数</view>
+      </view>
+      <view class="stat-divider"></view>
+      <view class="stat-item">
+        <view class="stat-value">{{summary.totalLikes}}</view>
+        <view class="stat-label">累计获赞</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 可选：按指定日期筛选提示条 -->
+  <view wx:if="{{filterDateKey}}" class="date-filter-bar">
+    <text class="date-filter-text">📅 当前仅看 {{filterDateKey}} 的打卡</text>
+    <view class="date-filter-clear" bindtap="clearDateFilter">查看全部日期</view>
+  </view>
+
+  <!-- ================= 8 大运动分类筛选 ================= -->
+  <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
+    <view class="filter-row">
+      <view
+        data-cat="all"
+        bindtap="selectCategory"
+        class="filter-pill {{activeCategory === 'all' ? 'filter-pill-active' : ''}}"
+      >
+        全部记录
+      </view>
+      <view
+        wx:for="{{categories}}"
+        wx:key="id"
+        data-cat="{{item.id}}"
+        bindtap="selectCategory"
+        class="filter-pill {{activeCategory === item.id ? 'filter-pill-active' : ''}}"
+      >
+        <text>{{item.emoji}}</text>
+        <text>{{item.name}}</text>
+      </view>
+    </view>
+  </scroll-view>
+
+  <!-- ================= 加载中 / 空态 / 记录列表 ================= -->
+  <view wx:if="{{loading && records.length === 0}}" class="card empty-box">
+    <view class="empty-sub">正在加载我的打卡记录...</view>
+  </view>
+
+  <view wx:elif="{{records.length === 0}}" class="card empty-box">
+    <view class="empty-emoji">📝</view>
+    <view class="empty-title">{{activeCategory === 'all' && !filterDateKey ? '还没有运动打卡记录' : '当前筛选下暂无打卡记录'}}</view>
+    <view class="empty-sub">每次完成运动打卡，都会自动沉淀在这里</view>
+    <view wx:if="{{activeCategory === 'all' && !filterDateKey}}" class="empty-cta" bindtap="goTodayTab">去今日打卡</view>
+    <view wx:else class="empty-cta" bindtap="resetFilters">查看全部记录</view>
+  </view>
+
+  <view wx:else class="record-list">
+    <view wx:for="{{records}}" wx:key="id" class="card record-card">
+      <view class="record-head">
+        <view class="record-head-left">
+          <view class="record-icon {{item.catCls}}">{{item.catEmoji}}</view>
+          <view class="record-title-wrap">
+            <view class="record-name-row">
+              <text class="record-plan-name">{{item.planName}}</text>
+              <text wx:if="{{item.isCustom}}" class="custom-tag">实况微调</text>
+            </view>
+            <view class="record-time-row">
+              <text class="record-date">{{item.displayDate}}</text>
+              <text wx:if="{{item.time}}" class="record-time">{{item.time}}</text>
+              <text class="cat-mini {{item.catCls}}">{{item.catName}}</text>
+            </view>
+          </view>
+        </view>
+        <view class="visibility-badge {{item.isPublic ? 'vis-public' : 'vis-private'}}">
+          {{item.isPublic ? '公开' : '仅自己'}}
+        </view>
+      </view>
+
+      <view class="record-content">{{item.actualText}}</view>
+
+      <view class="record-foot">
+        <text class="record-mood">状态：{{item.mood}}</text>
+        <view class="record-meta-right">
+          <text wx:if="{{item.groupId}}" class="group-synced-tag">已同步群圈</text>
+          <text class="record-likes">👍 {{item.likes}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部加载更多提示 -->
+    <view wx:if="{{loadingMore}}" class="list-footer">正在加载更多...</view>
+    <view wx:elif="{{hasMore}}" class="list-footer list-footer-btn" bindtap="loadMore">点击加载更多记录</view>
+    <view wx:else class="list-footer">已显示全部打卡记录</view>
+  </view>
+
+</view>

@@ -15,10 +15,13 @@
       </view>
     </view>
 
-    <!-- 第二行：总打卡数 + 今日待打卡 + 完整日历 -->
+    <!-- 第二行：总打卡数（点进我的打卡记录） + 今日待打卡 + 完整日历 -->
     <view class="summary-main">
-      <view class="total-block">
-        <text class="total-label">总打卡记录</text>
+      <view class="total-block" bindtap="goHistoryPage">
+        <view class="total-label-row">
+          <text class="total-label">总打卡记录</text>
+          <text class="total-arrow">查看 ›</text>
+        </view>
         <view class="total-num-row">
           <text class="total-num">{{totalDays}}</text>
           <text class="total-unit">天</text>
@@ -169,14 +172,14 @@
     <text>临时加练打卡（任选 8 大分类）</text>
   </view>
 
-  <!-- ================= 弹窗 1：完整打卡日历 ================= -->
+  <!-- ================= 弹窗 1：完整打卡日历（支持点击日期查看当日明细） ================= -->
   <view wx:if="{{showCalendarModal}}" class="modal-mask" bindtap="closeCalendarModal">
     <view class="bottom-sheet" catchtap="noop">
       <view class="sheet-handle"></view>
       <view class="sheet-header">
         <view>
           <view class="sheet-title">完整打卡日历</view>
-          <view class="sheet-subtitle">累计总打卡 {{totalDays}} 天</view>
+          <view class="sheet-subtitle">累计总打卡 {{totalDays}} 天 · 点击日期可查看当天记录</view>
         </view>
         <view class="close-btn" bindtap="closeCalendarModal">✕</view>
       </view>
@@ -195,10 +198,44 @@
         <view wx:for="{{calendarData.cells}}" wx:key="key" class="cal-cell">
           <view
             wx:if="{{!item.empty}}"
-            class="cal-day {{item.checked ? 'cal-day-checked' : ''}} {{item.isToday ? 'cal-day-today' : ''}} {{item.isFuture ? 'cal-day-future' : ''}}"
+            data-key="{{item.key}}"
+            data-future="{{item.isFuture}}"
+            bindtap="selectCalendarDate"
+            class="cal-day {{item.checked ? 'cal-day-checked' : ''}} {{item.isToday ? 'cal-day-today' : ''}} {{item.isFuture ? 'cal-day-future' : ''}} {{selectedCalDate === item.key ? 'cal-day-selected' : ''}}"
           >
             <text>{{item.day}}</text>
             <view wx:if="{{item.checked}}" class="cal-dot"></view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 当日打卡明细区 -->
+      <view class="cal-detail-section">
+        <view class="cal-detail-header">
+          <text class="cal-detail-title">{{selectedCalDate ? selectedCalDate + ' 打卡记录' : '点击上方日期查看记录'}}</text>
+          <text class="cal-detail-all" bindtap="goHistoryPage">全部记录 ›</text>
+        </view>
+
+        <view wx:if="{{loadingCalDetail}}" class="cal-detail-empty">正在加载当日记录...</view>
+        <view wx:elif="{{!selectedCalDate}}" class="cal-detail-empty">点击日历上的任意日期，查看当天运动明细</view>
+        <view wx:elif="{{calDayRecords.length === 0}}" class="cal-detail-empty">这一天还没有运动打卡记录</view>
+        <view wx:else class="cal-detail-list">
+          <view wx:for="{{calDayRecords}}" wx:key="id" class="cal-detail-item">
+            <view class="cal-detail-top">
+              <view class="cal-detail-left">
+                <text class="cal-detail-emoji">{{item.catEmoji}}</text>
+                <text class="cal-detail-name">{{item.planName}}</text>
+              </view>
+              <view class="cal-detail-right">
+                <text wx:if="{{item.time}}" class="cal-detail-time">{{item.time}}</text>
+                <text class="cal-vis-tag {{item.isPublic ? 'cal-vis-public' : 'cal-vis-private'}}">{{item.isPublic ? '公开' : '仅自己'}}</text>
+              </view>
+            </view>
+            <view class="cal-detail-text">{{item.actualText}}</view>
+            <view class="cal-detail-meta">
+              <text>{{item.mood}}</text>
+              <text>👍 {{item.likes}}</text>
+            </view>
           </view>
         </view>
       </view>

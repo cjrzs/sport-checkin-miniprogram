@@ -7,6 +7,11 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from backend.checkin_queries import (
+    build_my_checkins_query,
+    format_checkin_row,
+    slice_my_checkins_page,
+)
 from backend.config import CORS_ALLOW_ORIGINS
 from backend.daily_state import (
     format_date_key,
@@ -110,23 +115,7 @@ def _avatar_char(name: str, fallback: str = "运") -> str:
 
 
 def _format_feed_row(row: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "id": str(row["id"]),
-        "openid": row["openid"],
-        "userName": row["user_name"],
-        "avatarText": row["avatar_text"],
-        "categoryId": row["category_id"],
-        "planName": row["plan_name"],
-        "actualText": row["actual_text"],
-        "isCustom": bool(row["is_custom"]),
-        "mood": row["mood"],
-        "totalDays": int(row["total_days"]),
-        "time": row["time_str"],
-        "dateKey": row["date_key"],
-        "groupId": row["group_id"],
-        "likes": int(row["likes"]),
-        "liked": bool(row.get("liked", False)),
-    }
+    return format_checkin_row(row)
 
 
 @app.get("/api/health")
@@ -729,3 +718,64 @@ def toggle_checkin_like(req: ToggleLikeRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="打卡记录不存在")
 
     return {"ok": True, "liked": liked, "likes": int(updated["likes"])}
+
+
+@app.get("/api/checkins/mine")
+def get_my_checkins(
+    openid: str = Query(...),
+    categoryId: str = Query(default="all"),
+    dateKey: str = Query(default=""),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> Dict[str, Any]:
+    """个人打卡记录：返回当前用户全部打卡（含公开与仅自己可见），支持分类/日期筛选与分页"""
+    uid = (openid or "").strip()
+    if not uid:
+        raise HTTPException(status_code=400, detail="缺少 openid")
+
+    cat = (categoryId or "all").strip()
+    date_key = (dateKey or "").strip()
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM user_checkin_dates WHERE openid = %s",
+                (uid,),
+            )
+            days_row = cur.fetchone()
+            total_days = int((days_row or {}).get("cnt") or 0)
+
+            cur.execute(
+                """
+                SELECT COUNT(*) AS cnt, COALESCE(SUM(likes), 0) AS likes
+                FROM checkins
+                WHERE openid = %s
+                """,
+                (uid,),
+            )
+            stat_row = cur.fetchone()
+            total_checkins = int((stat_row or {}).get("cnt") or 0)
+            total_likes = int((stat_row or {}).get("likes") or 0)
+
+            sql, params = build_my_checkins_query(
+                openid=uid,
+                category_id=cat,
+                date_key=date_key,
+                limit=limit,
+                offset=offset,
+            )
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+
+    records, has_more = slice_my_checkins_page(rows, limit)
+
+    return {
+        "ok": True,
+        "summary": {
+            "totalDays": total_days,
+            "totalCheckins": total_checkins,
+            "totalLikes": total_likes,
+        },
+        "hasMore": has_more,
+        "records": records,
+    }

@@ -1,4 +1,5 @@
 // miniprogram/pages/today/today.js
+const api = require('../../utils/api');
 const storage = require('../../utils/storage');
 const dateUtil = require('../../utils/date');
 const {
@@ -27,6 +28,9 @@ Page({
     calYear: 0,
     calMonth: 0,
     calendarData: { title: '', checkedCountInMonth: 0, cells: [] },
+    selectedCalDate: '',
+    loadingCalDetail: false,
+    calDayRecords: [],
 
     // 昵称设置弹窗
     showNicknameModal: false,
@@ -140,6 +144,13 @@ Page({
     wx.switchTab({ url: '/pages/group/group' });
   },
 
+  goHistoryPage() {
+    if (this.data.showCalendarModal) {
+      this.setData({ showCalendarModal: false });
+    }
+    wx.navigateTo({ url: '/pages/history/history' });
+  },
+
   handleImportStarter() {
     storage.importStarterPlans();
     this.refreshPage();
@@ -182,17 +193,40 @@ Page({
   },
 
   // ================= 完整打卡日历 =================
+  pickDefaultCalendarDate(calendarData) {
+    const cells = (calendarData && calendarData.cells) || [];
+    const todayCell = cells.find(c => !c.empty && c.isToday && c.checked);
+    if (todayCell) return todayCell.key;
+
+    const checkedCells = cells.filter(c => !c.empty && c.checked);
+    if (checkedCells.length > 0) {
+      return checkedCells[checkedCells.length - 1].key;
+    }
+
+    const anyToday = cells.find(c => !c.empty && c.isToday);
+    return anyToday ? anyToday.key : '';
+  },
+
   openCalendarModal() {
     const state = storage.loadState();
     const now = new Date();
     const calYear = now.getFullYear();
     const calMonth = now.getMonth() + 1;
+    const calendarData = dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates);
+    const defaultDate = this.pickDefaultCalendarDate(calendarData);
+
     this.setData({
       showCalendarModal: true,
       calYear,
       calMonth,
-      calendarData: dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates)
+      calendarData,
+      selectedCalDate: defaultDate,
+      calDayRecords: []
     });
+
+    if (defaultDate) {
+      this.loadCalendarDateDetail(defaultDate);
+    }
   },
 
   closeCalendarModal() {
@@ -207,11 +241,20 @@ Page({
       calYear -= 1;
     }
     const state = storage.loadState();
+    const calendarData = dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates);
+    const defaultDate = this.pickDefaultCalendarDate(calendarData);
+
     this.setData({
       calYear,
       calMonth,
-      calendarData: dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates)
+      calendarData,
+      selectedCalDate: defaultDate,
+      calDayRecords: []
     });
+
+    if (defaultDate) {
+      this.loadCalendarDateDetail(defaultDate);
+    }
   },
 
   nextCalendarMonth() {
@@ -222,11 +265,70 @@ Page({
       calYear += 1;
     }
     const state = storage.loadState();
+    const calendarData = dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates);
+    const defaultDate = this.pickDefaultCalendarDate(calendarData);
+
     this.setData({
       calYear,
       calMonth,
-      calendarData: dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates)
+      calendarData,
+      selectedCalDate: defaultDate,
+      calDayRecords: []
     });
+
+    if (defaultDate) {
+      this.loadCalendarDateDetail(defaultDate);
+    }
+  },
+
+  selectCalendarDate(e) {
+    const { key, future } = e.currentTarget.dataset;
+    if (!key || future) return;
+    if (key === this.data.selectedCalDate && !this.data.loadingCalDetail) return;
+
+    this.setData({
+      selectedCalDate: key,
+      calDayRecords: []
+    });
+    this.loadCalendarDateDetail(key);
+  },
+
+  async loadCalendarDateDetail(dateKey) {
+    if (!dateKey) return;
+    this.setData({ loadingCalDetail: true });
+    try {
+      const openid = await api.ensureOpenid();
+      if (!openid) {
+        if (this.data.selectedCalDate === dateKey) {
+          this.setData({ loadingCalDetail: false, calDayRecords: [] });
+        }
+        return;
+      }
+      const res = await api.fetchMyCheckins({
+        openid,
+        dateKey,
+        limit: 20,
+        offset: 0
+      });
+      if (this.data.selectedCalDate !== dateKey) return;
+      const records = ((res && res.records) || []).map(item => {
+        const cat = getCategory(item.categoryId);
+        return {
+          ...item,
+          catEmoji: cat.emoji,
+          catName: cat.name
+        };
+      });
+      this.setData({
+        calDayRecords: records,
+        loadingCalDetail: false
+      });
+    } catch (err) {
+      console.warn('[律动打卡] 加载日历当日记录失败:', err.message);
+      if (this.data.selectedCalDate === dateKey) {
+        this.setData({ loadingCalDetail: false, calDayRecords: [] });
+      }
+    }
   },
 
   // ================= 打卡动作 =================
