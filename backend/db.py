@@ -34,6 +34,7 @@ def init_db() -> None:
         selected_group_id TEXT NOT NULL DEFAULT '',
         auto_sync_group_card BOOLEAN NOT NULL DEFAULT TRUE,
         publish_to_public BOOLEAN NOT NULL DEFAULT TRUE,
+        profile_updated_at BIGINT NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -44,6 +45,15 @@ def init_db() -> None:
     ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_group_id TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_sync_group_card BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS publish_to_public BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_updated_at BIGINT NOT NULL DEFAULT 0;
+
+    UPDATE users
+    SET profile_updated_at = GREATEST(1, (EXTRACT(EPOCH FROM updated_at) * 1000)::BIGINT)
+    WHERE profile_updated_at = 0
+      AND (
+          (jsonb_typeof(plans_json) = 'array' AND jsonb_array_length(plans_json) > 0)
+          OR (jsonb_typeof(groups_json) = 'array' AND jsonb_array_length(groups_json) > 0)
+      );
 
     CREATE TABLE IF NOT EXISTS user_checkin_dates (
         openid TEXT NOT NULL,

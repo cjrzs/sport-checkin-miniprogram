@@ -20,6 +20,7 @@ from backend.daily_state import (
     normalize_plans_for_date,
 )
 from backend.db import get_conn, init_db
+from backend.profile_sync import normalize_timestamp_ms, resolve_profile_update
 from backend.text_utils import (
     extract_avatar_symbol,
     resolve_avatar_text,
@@ -71,6 +72,7 @@ class UserProfileSyncRequest(BaseModel):
     selectedGroupId: Optional[str] = None
     autoSyncGroupCard: Optional[bool] = None
     publishToPublic: Optional[bool] = None
+    profileUpdatedAt: Optional[int] = None
 
 
 class PrepareCardRequest(BaseModel):
@@ -148,7 +150,7 @@ def wechat_login(req: WechatLoginRequest) -> Dict[str, Any]:
                 SET updated_at = NOW()
                 RETURNING openid, nickname, avatar_text, plans_json, groups_json,
                           plans_date_key, selected_group_id, auto_sync_group_card,
-                          publish_to_public
+                          publish_to_public, profile_updated_at
                 """,
                 (openid, default_name, default_avatar),
             )
@@ -245,6 +247,8 @@ def wechat_login(req: WechatLoginRequest) -> Dict[str, Any]:
         "selectedGroupId": user_row["selected_group_id"] or "",
         "autoSyncGroupCard": bool(user_row["auto_sync_group_card"]),
         "publishToPublic": bool(user_row["publish_to_public"]),
+        "profileUpdatedAt": normalize_timestamp_ms(user_row.get("profile_updated_at")),
+        "plansDateKey": today_key,
         "checkinDates": dates,
     }
 
@@ -280,34 +284,17 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
             cur.execute("SELECT * FROM users WHERE openid = %s", (openid,))
             row = cur.fetchone()
 
-            nickname = nick if nick is not None else sanitize_text(row["nickname"])
-            if req.avatarText is not None:
-                avatar_text = resolve_avatar_text(req.avatarText, nickname)
-            elif req.nickname is not None:
-                avatar_text = extract_avatar_symbol(nickname)
-            else:
-                avatar_text = resolve_avatar_text(row["avatar_text"], nickname)
-            plans_json = sanitize_json_value(
-                req.plans if req.plans is not None else row["plans_json"]
-            )
-            plans_date_key = (
-                format_date_key(get_beijing_today())
-                if req.plans is not None
-                else row.get("plans_date_key") or ""
-            )
-            groups_json = sanitize_json_value(
-                req.groups if req.groups is not None else row["groups_json"]
-            )
-            selected_group_id = (
-                req.selectedGroupId if req.selectedGroupId is not None else row["selected_group_id"]
-            )
-            auto_sync = (
-                req.autoSyncGroupCard
-                if req.autoSyncGroupCard is not None
-                else row["auto_sync_group_card"]
-            )
-            pub_public = (
-                req.publishToPublic if req.publishToPublic is not None else row["publish_to_public"]
+            resolved, is_stale = resolve_profile_update(
+                row,
+                nickname=nick,
+                avatar_text=req.avatarText,
+                plans=req.plans,
+                groups=req.groups,
+                selected_group_id=req.selectedGroupId,
+                auto_sync_group_card=req.autoSyncGroupCard,
+                publish_to_public=req.publishToPublic,
+                profile_updated_at=req.profileUpdatedAt,
+                today_key=format_date_key(get_beijing_today()),
             )
 
             cur.execute(
@@ -321,25 +308,29 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
                     selected_group_id = %s,
                     auto_sync_group_card = %s,
                     publish_to_public = %s,
+                    profile_updated_at = %s,
                     updated_at = NOW()
                 WHERE openid = %s
                 """,
                 (
-                    nickname,
-                    avatar_text,
-                    json.dumps(plans_json, ensure_ascii=False),
-                    plans_date_key,
-                    json.dumps(groups_json, ensure_ascii=False),
-                    selected_group_id,
-                    auto_sync,
-                    pub_public,
+                    resolved["nickname"],
+                    resolved["avatar_text"],
+                    json.dumps(resolved["plans_json"], ensure_ascii=False),
+                    resolved["plans_date_key"],
+                    json.dumps(resolved["groups_json"], ensure_ascii=False),
+                    resolved["selected_group_id"],
+                    resolved["auto_sync_group_card"],
+                    resolved["publish_to_public"],
+                    resolved["profile_updated_at"],
                     openid,
                 ),
             )
 
     return {
         "ok": True,
-        "user": {"name": nickname, "avatarText": avatar_text},
+        "stale": is_stale,
+        "profileUpdatedAt": resolved["profile_updated_at"],
+        "user": {"name": resolved["nickname"], "avatarText": resolved["avatar_text"]},
     }
 
 

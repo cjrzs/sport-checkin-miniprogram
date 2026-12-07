@@ -3,6 +3,7 @@
 
 const OPENID_KEY = 'sport.openid';
 const API_BASE_KEY = 'sport.apiBaseUrl';
+let inflightLoginPromise = null;
 
 function getApiBaseUrl() {
   const app = getApp();
@@ -48,9 +49,14 @@ function getCachedOpenid() {
 
 /**
  * 微信静默登录：换取 openid 并从 PostgreSQL 拉取该用户的昵称、计划、总打卡日期
+ * 并发调用自动复用同一请求，避免启动期重复 wx.login
  */
 function loginAndHydrate(nickname, avatarText) {
-  return new Promise((resolve, reject) => {
+  if (inflightLoginPromise) {
+    return inflightLoginPromise;
+  }
+
+  inflightLoginPromise = new Promise((resolve, reject) => {
     wx.login({
       success(loginRes) {
         if (!loginRes.code) {
@@ -77,7 +83,11 @@ function loginAndHydrate(nickname, avatarText) {
         reject(new Error((err && err.errMsg) || '微信登录失败'));
       }
     });
+  }).finally(() => {
+    inflightLoginPromise = null;
   });
+
+  return inflightLoginPromise;
 }
 
 function ensureOpenid() {

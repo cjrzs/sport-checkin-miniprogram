@@ -32,6 +32,9 @@ Page({
 
   onShow() {
     this.refreshPlans();
+    storage.afterHydrateIfPending(() => {
+      this.refreshPlans();
+    });
   },
 
   refreshPlans() {
@@ -115,9 +118,10 @@ Page({
       confirmColor: '#F43F5E',
       success: res => {
         if (!res.confirm) return;
-        state.plans = state.plans.filter(p => p.id !== planId);
-        storage.saveState(state);
-        storage.pushProfileToServer(state);
+        const latest = storage.loadState();
+        latest.plans = latest.plans.filter(p => p.id !== planId);
+        storage.saveState(latest);
+        storage.pushProfileToServer(latest);
         this.refreshPlans();
         wx.showToast({ title: '已删除计划', icon: 'none' });
       }

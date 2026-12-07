@@ -65,6 +65,9 @@ Page({
 
   onShow() {
     this.refreshPage();
+    storage.afterHydrateIfPending(() => {
+      this.refreshPage();
+    });
   },
 
   async refreshPage() {

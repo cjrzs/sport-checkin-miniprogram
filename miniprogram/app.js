@@ -22,6 +22,7 @@ App({
 
   onShow(options) {
     this.handleGroupEntry(options);
+    storage.onAppShow();
   },
 
   /**
