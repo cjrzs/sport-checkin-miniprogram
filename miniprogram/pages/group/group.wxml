@@ -1,118 +1,218 @@
 <!-- miniprogram/pages/group/group.wxml -->
 <view class="page-container">
 
-  <!-- 顶部群切换器 + 新建群 -->
-  <scroll-view scroll-x class="group-tabs-scroll" enhanced show-scrollbar="{{false}}">
-    <view class="group-tabs-row">
-      <view
-        wx:for="{{groups}}"
-        wx:key="id"
-        data-id="{{item.id}}"
-        bindtap="selectGroup"
-        class="group-pill {{currentGroup && currentGroup.id === item.id ? 'group-pill-active' : ''}}"
-      >
-        <text>👥</text>
-        <text>{{item.name}}</text>
-        <text class="group-pill-count">({{item.roomLimit}}人)</text>
-      </view>
-      <view class="group-pill group-pill-add" bindtap="openCreateGroupModal">+ 绑定新群</view>
+  <!-- ================= 顶部双模式切换：公开广场（默认） / 群打卡圈 ================= -->
+  <view class="mode-switch">
+    <view
+      data-mode="public"
+      bindtap="switchMode"
+      class="mode-tab {{activeMode === 'public' ? 'mode-tab-active' : ''}}"
+    >
+      🌍 公开广场
     </view>
-  </scroll-view>
-
-  <!-- ================= 方案 1 核心：微信群动态消息卡片面板 ================= -->
-  <view wx:if="{{currentGroup}}" class="card dynamic-card-panel">
-    <view class="panel-top">
-      <view class="panel-title-wrap">
-        <view class="panel-badge">方案 1 · 微信动态消息</view>
-        <view class="panel-title">{{currentGroup.name}} · 今日动态卡</view>
-      </view>
-      <view class="live-tag {{currentGroup.sentToday ? 'live-tag-on' : 'live-tag-off'}}">
-        {{currentGroup.sentToday ? '● 自动同步中' : '○ 待发出'}}
-      </view>
+    <view
+      data-mode="group"
+      bindtap="switchMode"
+      class="mode-tab {{activeMode === 'group' ? 'mode-tab-active' : ''}}"
+    >
+      👥 群打卡圈
     </view>
+  </view>
 
-    <!-- 群动态卡片实时预览 -->
-    <view class="wechat-card-preview">
-      <view class="preview-header">
-        <text class="preview-app">律动打卡 · 群接龙动态卡片</text>
-        <text class="preview-date">{{todayShortLabel}}</text>
-      </view>
-      <view class="preview-body">
-        <view class="preview-title">🔥 {{currentGroup.name}} 今日运动打卡</view>
-        <view class="preview-desc">群友完成运动打卡后，此微信群卡片底部人数自动实时刷新</view>
-      </view>
-      <view class="preview-dynamic-footer">
-        <text class="dynamic-footer-dot"></text>
-        <text class="dynamic-footer-text">微信动态状态：当前 {{currentGroup.memberCount}} / {{currentGroup.roomLimit}} 人已打卡</text>
-      </view>
-    </view>
-
-    <!-- 打卡自动同步开关 -->
-    <view class="auto-sync-row">
-      <view class="auto-sync-info">
-        <view class="auto-sync-title">打卡后自动同步此群动态卡片</view>
-        <view class="auto-sync-sub">
-          {{currentGroup.lastSyncTime ? ('最近自动同步于 ' + currentGroup.lastSyncTime) : '每天发 1 次卡片到群，后续打卡全部自动刷新'}}
+  <!-- ================================================================ -->
+  <!-- 模式 A：公开打卡广场（无需加群，所有用户实时可见） -->
+  <!-- ================================================================ -->
+  <view wx:if="{{activeMode === 'public'}}">
+    <!-- 今日广场统计条 -->
+    <view class="card plaza-banner">
+      <view>
+        <view class="plaza-title">运动打卡广场</view>
+        <view class="plaza-sub">
+          今日已有 <text class="plaza-highlight">{{todayUsersCount}}</text> 位运动搭子打卡（{{todayCheckinsCount}} 条记录）
         </view>
       </view>
-      <switch checked="{{autoSyncGroupCard}}" color="#07C160" bindchange="toggleAutoSync" />
+      <view class="go-checkin-btn" bindtap="goTodayTab">去打卡</view>
     </view>
 
-    <!-- 微信原生分享按钮（发出动态消息卡片） -->
-    <view class="panel-actions">
-      <button open-type="share" class="primary-btn share-main-btn">
-        {{currentGroup.sentToday ? '📤 重新发送今日动态卡片到群' : '📤 发送今日动态卡片到微信群'}}
-      </button>
+    <!-- 8 大运动分类筛选 -->
+    <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
+      <view class="filter-row">
+        <view
+          data-cat="all"
+          bindtap="selectPublicCategory"
+          class="filter-pill {{publicCategory === 'all' ? 'filter-pill-active' : ''}}"
+        >
+          全部动态
+        </view>
+        <view
+          wx:for="{{categories}}"
+          wx:key="id"
+          data-cat="{{item.id}}"
+          bindtap="selectPublicCategory"
+          class="filter-pill {{publicCategory === item.id ? 'filter-pill-active' : ''}}"
+        >
+          <text>{{item.emoji}}</text>
+          <text>{{item.name}}</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <!-- 加载中 / 空态 / 动态列表 -->
+    <view wx:if="{{loadingFeed && publicFeed.length === 0}}" class="card empty-feed">
+      <view class="empty-sub">正在加载广场动态...</view>
     </view>
-  </view>
 
-  <!-- 群动态列表标题 -->
-  <view class="feed-header">
-    <view class="feed-title">今日群友打卡实况（{{feedList.length}}）</view>
-    <view class="go-checkin-btn" bindtap="goTodayTab">去打卡 →</view>
-  </view>
+    <view wx:elif="{{publicFeed.length === 0}}" class="card empty-feed">
+      <view class="empty-emoji">🏃</view>
+      <view class="empty-title">广场还没有打卡动态</view>
+      <view class="empty-sub">快去首页完成今天第一次运动打卡，抢占沙发吧！</view>
+      <view class="empty-cta" bindtap="goTodayTab">立即去打卡</view>
+    </view>
 
-  <!-- 动态流空态 -->
-  <view wx:if="{{feedList.length === 0}}" class="card empty-feed">
-    <view class="empty-emoji">🏃</view>
-    <view class="empty-title">今天还没有群友打卡</view>
-    <view class="empty-sub">快去首页打卡，抢占今天群里第一位吧！</view>
-  </view>
-
-  <!-- 群友打卡动态卡片 -->
-  <view wx:else class="feed-list">
-    <view wx:for="{{feedList}}" wx:key="id" class="card feed-card">
-      <view class="feed-user-row">
-        <view class="feed-user-left">
-          <view class="avatar" style="background-color: {{item.avatarColor}};">{{item.avatarText}}</view>
-          <view>
-            <view class="user-name-row">
-              <text class="user-name">{{item.userName}}</text>
-              <text class="streak-pill">🔥 连续{{item.streak}}天</text>
+    <view wx:else class="feed-list">
+      <view wx:for="{{publicFeed}}" wx:key="id" class="card feed-card">
+        <view class="feed-user-row">
+          <view class="feed-user-left">
+            <view class="avatar" style="background-color: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <view>
+              <view class="user-name-row">
+                <text class="user-name">{{item.userName}}</text>
+                <text class="total-pill">🏅 总打卡 {{item.totalDays}} 天</text>
+              </view>
+              <view class="feed-time">{{item.displayTime}}</view>
             </view>
-            <view class="feed-time">今天 {{item.time}}</view>
+          </view>
+          <view class="cat-badge {{item.catCls}}">{{item.catEmoji}} {{item.catName}}</view>
+        </view>
+
+        <view class="feed-content-box">
+          <view class="feed-plan-row">
+            <text class="feed-plan-name">{{item.planName}}</text>
+            <text wx:if="{{item.isCustom}}" class="custom-tag">实况微调</text>
+          </view>
+          <view class="feed-actual">{{item.actualText}}</view>
+        </view>
+
+        <view class="feed-bottom-row">
+          <text class="feed-mood">状态：{{item.mood}}</text>
+          <view
+            data-id="{{item.id}}"
+            data-source="public"
+            bindtap="toggleLike"
+            class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
+          >
+            <text>{{item.liked ? '👍' : '👍🏻'}}</text>
+            <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
           </view>
         </view>
-        <view class="cat-badge {{item.catCls}}">{{item.catEmoji}} {{item.catName}}</view>
       </view>
+    </view>
+  </view>
 
-      <view class="feed-content-box">
-        <view class="feed-plan-row">
-          <text class="feed-plan-name">{{item.planName}}</text>
-          <text wx:if="{{item.isCustom}}" class="custom-tag">实况微调</text>
+  <!-- ================================================================ -->
+  <!-- 模式 B：群打卡圈（可选增强功能，保留方案 1 微信群动态消息卡片） -->
+  <!-- ================================================================ -->
+  <view wx:else>
+    <!-- 未绑定任何群时的引导 -->
+    <view wx:if="{{groups.length === 0}}" class="card empty-group-card">
+      <view class="empty-emoji">👥</view>
+      <view class="empty-title">还没有绑定微信打卡群</view>
+      <view class="empty-desc">
+        不加群也能正常打卡并上公开广场。如果你和朋友有微信运动群，可以绑定一个群，每天发 1 次动态卡片，群友打卡自动刷新人数！
+      </view>
+      <view class="primary-btn bind-group-btn" bindtap="openCreateGroupModal">+ 绑定微信群</view>
+    </view>
+
+    <!-- 已绑定群：切换器 + 动态卡片面板 + 群动态流 -->
+    <view wx:else>
+      <scroll-view scroll-x class="group-tabs-scroll" enhanced show-scrollbar="{{false}}">
+        <view class="group-tabs-row">
+          <view
+            wx:for="{{groups}}"
+            wx:key="id"
+            data-id="{{item.id}}"
+            bindtap="selectGroup"
+            class="group-pill {{currentGroup && currentGroup.id === item.id ? 'group-pill-active' : ''}}"
+          >
+            <text>👥</text>
+            <text>{{item.name}}</text>
+            <text class="group-pill-count">({{item.roomLimit}}人)</text>
+          </view>
+          <view class="group-pill group-pill-add" bindtap="openCreateGroupModal">+ 新建群</view>
         </view>
-        <view class="feed-actual">{{item.actualText}}</view>
+      </scroll-view>
+
+      <!-- 方案 1：群动态消息卡片面板（简短按钮） -->
+      <view wx:if="{{currentGroup}}" class="card dynamic-card-panel">
+        <view class="panel-top">
+          <view>
+            <view class="panel-title">{{currentGroup.name}}</view>
+            <view class="panel-sub">
+              今日已打卡 {{currentGroup.memberCount}} / {{currentGroup.roomLimit}} 人 · {{currentGroup.sentToday ? '动态卡自动刷新中' : '今日尚未发群卡'}}
+            </view>
+          </view>
+          <button open-type="share" class="short-share-btn {{currentGroup.sentToday ? 'short-share-btn-sub' : ''}}">
+            {{currentGroup.sentToday ? '重发群卡' : '发群卡'}}
+          </button>
+        </view>
+
+        <view class="auto-sync-row">
+          <view class="auto-sync-info">
+            <view class="auto-sync-title">打卡后自动同步此群卡片</view>
+            <view class="auto-sync-sub">每天发 1 次到群，后续群友打卡自动刷新人数</view>
+          </view>
+          <switch checked="{{autoSyncGroupCard}}" color="#07C160" bindchange="toggleAutoSync" />
+        </view>
       </view>
 
-      <view class="feed-bottom-row">
-        <text class="feed-mood">状态：{{item.mood}}</text>
-        <view
-          data-id="{{item.id}}"
-          bindtap="toggleLike"
-          class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
-        >
-          <text>{{item.liked ? '👍' : '👍🏻'}}</text>
-          <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+      <!-- 群动态列表 -->
+      <view class="feed-header">
+        <view class="feed-title">今日群友打卡（{{groupFeed.length}}）</view>
+        <view class="go-checkin-link" bindtap="goTodayTab">去打卡 →</view>
+      </view>
+
+      <view wx:if="{{groupFeed.length === 0}}" class="card empty-feed">
+        <view class="empty-emoji">🏃</view>
+        <view class="empty-title">今天群里还没有人打卡</view>
+        <view class="empty-sub">点右上角「发群卡」喊群友一起来运动吧！</view>
+      </view>
+
+      <view wx:else class="feed-list">
+        <view wx:for="{{groupFeed}}" wx:key="id" class="card feed-card">
+          <view class="feed-user-row">
+            <view class="feed-user-left">
+              <view class="avatar" style="background-color: {{item.avatarColor}};">{{item.avatarText}}</view>
+              <view>
+                <view class="user-name-row">
+                  <text class="user-name">{{item.userName}}</text>
+                  <text class="total-pill">🏅 总打卡 {{item.totalDays}} 天</text>
+                </view>
+                <view class="feed-time">{{item.displayTime}}</view>
+              </view>
+            </view>
+            <view class="cat-badge {{item.catCls}}">{{item.catEmoji}} {{item.catName}}</view>
+          </view>
+
+          <view class="feed-content-box">
+            <view class="feed-plan-row">
+              <text class="feed-plan-name">{{item.planName}}</text>
+              <text wx:if="{{item.isCustom}}" class="custom-tag">实况微调</text>
+            </view>
+            <view class="feed-actual">{{item.actualText}}</view>
+          </view>
+
+          <view class="feed-bottom-row">
+            <text class="feed-mood">状态：{{item.mood}}</text>
+            <view
+              data-id="{{item.id}}"
+              data-source="group"
+              bindtap="toggleLike"
+              class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
+            >
+              <text>{{item.liked ? '👍' : '👍🏻'}}</text>
+              <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+            </view>
+          </view>
         </view>
       </view>
     </view>
@@ -124,8 +224,8 @@
       <view class="sheet-handle"></view>
       <view class="sheet-header">
         <view>
-          <view class="sheet-title">绑定新的微信打卡群</view>
-          <view class="sheet-subtitle">每个群拥有独立的每日动态消息卡片</view>
+          <view class="sheet-title">绑定微信打卡群</view>
+          <view class="sheet-subtitle">绑定后可发送每日动态接龙卡片到该群</view>
         </view>
         <view class="close-btn" bindtap="closeCreateGroupModal">✕</view>
       </view>
@@ -136,13 +236,13 @@
           class="text-input"
           value="{{newGroupName}}"
           bindinput="onNewGroupNameInput"
-          placeholder="例如：公司夜跑小分队"
+          placeholder="例如：自律健身搭子群 / 周末跑团"
           maxlength="20"
         />
       </view>
 
       <view class="form-block">
-        <view class="form-label">群打卡人数上限（动态卡片分母）</view>
+        <view class="form-label">群目标人数（动态卡片分母）</view>
         <input
           class="text-input"
           type="number"
@@ -153,7 +253,7 @@
         />
       </view>
 
-      <view class="primary-btn" bindtap="confirmCreateGroup">创建并设为默认同步群</view>
+      <view class="primary-btn" bindtap="confirmCreateGroup">创建并设为默认群</view>
     </view>
   </view>
 

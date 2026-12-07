@@ -1,52 +1,27 @@
-// app.js
+// miniprogram/app.js
 const storage = require('./utils/storage');
 
 App({
   globalData: {
-    // 填写你在微信开发者工具中开通的云开发环境 ID（如 'cloud1-xxx'）
-    // 留空时小程序自动使用本地存储模式，可直接预览体验全部功能
-    cloudEnvId: '',
-    cloudReady: false,
-    // 从微信群动态卡片进入时携带的群绑定信息
+    // 已部署至你的服务器 (43.129.232.134) 并启用 HTTPS
+    apiBaseUrl: 'https://sport.whisperer.top',
     incomingGroupId: '',
     incomingActivityId: '',
     incomingShareTicket: ''
   },
 
   onLaunch(options) {
-    this.initCloud();
     storage.ensureInitialized();
+    const configured = wx.getStorageSync('sport.apiBaseUrl');
+    if (configured) {
+      this.globalData.apiBaseUrl = configured;
+    }
+    storage.hydrateFromServer();
     this.handleGroupEntry(options);
   },
 
   onShow(options) {
     this.handleGroupEntry(options);
-  },
-
-  /**
-   * 初始化微信云开发（方案 1 动态消息必须依赖云函数调用微信服务端接口）
-   */
-  initCloud() {
-    if (!wx.cloud) {
-      console.warn('[律动打卡] 当前基础库不支持云开发，已切换本地模式');
-      return;
-    }
-
-    const envId = this.globalData.cloudEnvId;
-    if (!envId) {
-      console.log('[律动打卡] 未填写 cloudEnvId，当前以本地体验模式运行（详见 README.md 配置云开发）');
-      return;
-    }
-
-    try {
-      wx.cloud.init({
-        env: envId,
-        traceUser: true
-      });
-      this.globalData.cloudReady = true;
-    } catch (err) {
-      console.error('[律动打卡] 云开发初始化失败:', err);
-    }
   },
 
   /**

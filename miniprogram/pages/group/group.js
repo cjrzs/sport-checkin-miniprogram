@@ -1,17 +1,57 @@
 // miniprogram/pages/group/group.js
 const storage = require('../../utils/storage');
+const api = require('../../utils/api');
 const dateUtil = require('../../utils/date');
-const { getCategory } = require('../../utils/constants');
+const { CATEGORIES, getCategory } = require('../../utils/constants');
+
+const AVATAR_COLORS = ['#07C160', '#F59E0B', '#0EA5E9', '#6366F1', '#EC4899', '#14B8A6', '#F97316'];
+
+function pickAvatarColor(seed) {
+  const s = String(seed || '');
+  let sum = 0;
+  for (let i = 0; i < s.length; i++) {
+    sum += s.charCodeAt(i);
+  }
+  return AVATAR_COLORS[sum % AVATAR_COLORS.length];
+}
+
+function decorateFeedItems(rawList, todayKey) {
+  return (rawList || []).map(item => {
+    const cat = getCategory(item.categoryId);
+    const datePart = item.dateKey === todayKey
+      ? '今天'
+      : (item.dateKey ? item.dateKey.slice(5) : '');
+    return {
+      ...item,
+      catName: cat.name,
+      catEmoji: cat.emoji,
+      catCls: cat.cls,
+      avatarColor: pickAvatarColor(item.openid || item.userName),
+      displayTime: `${datePart} ${item.time || ''}`.trim()
+    };
+  });
+}
 
 Page({
   data: {
-    todayShortLabel: '',
+    activeMode: 'public', // 默认显示「公开广场」，无需加群即可看到所有人
+    categories: CATEGORIES,
+    publicCategory: 'all',
+    loadingFeed: false,
+
+    // 公开广场数据（来自 PostgreSQL）
+    todayUsersCount: 0,
+    todayCheckinsCount: 0,
+    publicFeed: [],
+
+    // 群打卡圈数据（保留方案 1 动态卡片能力）
     groups: [],
     currentGroup: null,
     autoSyncGroupCard: true,
-    feedList: [],
+    groupFeed: [],
     sharePayload: null,
 
+    // 新建群弹窗
     showCreateGroupModal: false,
     newGroupName: '',
     newGroupLimit: '30'
@@ -25,85 +65,169 @@ Page({
         activityId: options.activityId ? decodeURIComponent(options.activityId) : '',
         roomLimit: Number(options.roomLimit) || 50
       });
+      this.setData({ activeMode: 'group' });
+    } else if (options && options.tab === 'group') {
+      this.setData({ activeMode: 'group' });
     }
   },
 
   onShow() {
-    this.refreshGroupView();
+    this.refreshAll();
   },
 
-  async refreshGroupView() {
-    const state = storage.loadState();
-    const todayKey = dateUtil.getTodayKey();
-    const group = storage.getBoundGroup(state);
+  async onPullDownRefresh() {
+    await this.refreshAll();
+    wx.stopPullDownRefresh();
+  },
 
-    const feedList = (group && Array.isArray(group.feed) ? group.feed : []).map(item => {
-      const cat = getCategory(item.categoryId);
-      return {
-        ...item,
-        catName: cat.name,
-        catEmoji: cat.emoji,
-        catCls: cat.cls,
-        avatarColor: item.avatarColor || '#07C160'
-      };
-    });
-
-    const currentGroup = group ? {
-      id: group.id,
-      name: group.name,
-      roomLimit: group.roomLimit || 50,
-      memberCount: storage.countGroupTodayMembers(group),
-      sentToday: Boolean(group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.sentToday),
-      activityId: (group.dailyCard && group.dailyCard.activityId) || '',
-      lastSyncTime: (group.dailyCard && group.dailyCard.lastSyncTime) || ''
-    } : null;
-
-    this.setData({
-      todayShortLabel: dateUtil.getTodayShortLabel(),
-      groups: state.groups,
-      currentGroup,
-      autoSyncGroupCard: state.autoSyncGroupCard,
-      feedList
-    });
-
-    if (currentGroup) {
-      const sharePayload = await storage.prepareGroupDynamicShare(currentGroup.id);
-      this.setData({ sharePayload });
+  async refreshAll() {
+    if (this.data.activeMode === 'public') {
+      await this.loadPublicFeed();
+    } else {
+      await this.loadGroupView();
     }
   },
 
   noop() {},
+
+  switchMode(e) {
+    const mode = e.currentTarget.dataset.mode;
+    if (mode === this.data.activeMode) return;
+    this.setData({ activeMode: mode });
+    this.refreshAll();
+  },
+
+  selectPublicCategory(e) {
+    this.setData({ publicCategory: e.currentTarget.dataset.cat });
+    this.loadPublicFeed();
+  },
+
+  async loadPublicFeed() {
+    const todayKey = dateUtil.getTodayKey();
+    this.setData({ loadingFeed: true });
+    try {
+      const openid = await api.ensureOpenid();
+      const res = await api.fetchPublicFeed({
+        dateKey: todayKey,
+        categoryId: this.data.publicCategory,
+        openid
+      });
+      if (res && res.ok) {
+        this.setData({
+          todayUsersCount: Number(res.todayUsersCount || 0),
+          todayCheckinsCount: Number(res.todayCheckinsCount || 0),
+          publicFeed: decorateFeedItems(res.feed, todayKey),
+          loadingFeed: false
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('[律动打卡] 加载公开广场失败:', err.message);
+    }
+    this.setData({ loadingFeed: false });
+  },
+
+  async loadGroupView() {
+    const state = storage.loadState();
+    const todayKey = dateUtil.getTodayKey();
+    const group = storage.getBoundGroup(state);
+
+    if (!group) {
+      this.setData({
+        groups: [],
+        currentGroup: null,
+        groupFeed: [],
+        sharePayload: null
+      });
+      return;
+    }
+
+    const currentGroup = {
+      id: group.id,
+      name: group.name,
+      roomLimit: group.roomLimit || 50,
+      memberCount: (group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.memberCount) || 0,
+      sentToday: Boolean(group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.sentToday),
+      activityId: (group.dailyCard && group.dailyCard.activityId) || ''
+    };
+
+    this.setData({
+      groups: state.groups,
+      currentGroup,
+      autoSyncGroupCard: state.autoSyncGroupCard
+    });
+
+    try {
+      const openid = await api.ensureOpenid();
+      const res = await api.fetchGroupFeed({
+        groupId: group.id,
+        dateKey: todayKey,
+        openid
+      });
+      if (res && res.ok) {
+        const updatedGroup = { ...currentGroup };
+        if (res.card) {
+          updatedGroup.memberCount = Number(res.card.memberCount || 0);
+          updatedGroup.roomLimit = Number(res.card.roomLimit || updatedGroup.roomLimit);
+          if (res.card.activityId) updatedGroup.activityId = res.card.activityId;
+        }
+        this.setData({
+          currentGroup: updatedGroup,
+          groupFeed: decorateFeedItems(res.feed, todayKey)
+        });
+      }
+    } catch (err) {
+      console.warn('[律动打卡] 加载群动态失败:', err.message);
+    }
+
+    const sharePayload = await storage.prepareGroupDynamicShare(group.id);
+    this.setData({ sharePayload });
+  },
 
   selectGroup(e) {
     const groupId = e.currentTarget.dataset.id;
     const state = storage.loadState();
     state.selectedGroupId = groupId;
     storage.saveState(state);
-    this.refreshGroupView();
+    storage.pushProfileToServer(state);
+    this.loadGroupView();
   },
 
   toggleAutoSync(e) {
     const state = storage.loadState();
     state.autoSyncGroupCard = Boolean(e.detail.value);
     storage.saveState(state);
+    storage.pushProfileToServer(state);
     this.setData({ autoSyncGroupCard: state.autoSyncGroupCard });
     wx.showToast({
-      title: state.autoSyncGroupCard ? '已开启打卡自动刷新群卡片' : '已关闭自动同步',
+      title: state.autoSyncGroupCard ? '已开启打卡自动刷新群卡' : '已关闭自动同步',
       icon: 'none'
     });
   },
 
-  toggleLike(e) {
-    const feedId = e.currentTarget.dataset.id;
-    const state = storage.loadState();
-    const group = storage.getBoundGroup(state);
-    if (!group) return;
-    const item = group.feed.find(f => f.id === feedId);
-    if (!item) return;
-    item.liked = !item.liked;
-    item.likes += item.liked ? 1 : -1;
-    storage.saveState(state);
-    this.refreshGroupView();
+  async toggleLike(e) {
+    const checkinId = e.currentTarget.dataset.id;
+    const source = e.currentTarget.dataset.source;
+    const openid = await api.ensureOpenid();
+    if (!openid) {
+      wx.showToast({ title: '请稍后重试', icon: 'none' });
+      return;
+    }
+
+    try {
+      const res = await api.toggleCheckinLike(checkinId, openid);
+      if (res && res.ok) {
+        const key = source === 'group' ? 'groupFeed' : 'publicFeed';
+        const updated = this.data[key].map(item =>
+          item.id === String(checkinId)
+            ? { ...item, liked: res.liked, likes: res.likes }
+            : item
+        );
+        this.setData({ [key]: updated });
+      }
+    } catch (err) {
+      wx.showToast({ title: '点赞失败', icon: 'none' });
+    }
   },
 
   goTodayTab() {
@@ -130,38 +254,47 @@ Page({
     this.setData({ newGroupLimit: e.detail.value });
   },
 
-  confirmCreateGroup() {
+  async confirmCreateGroup() {
     const name = (this.data.newGroupName || '').trim();
     if (!name) {
       wx.showToast({ title: '请输入群名称', icon: 'none' });
       return;
     }
-    const limit = Math.max(2, Number(this.data.newGroupLimit) || 30);
-    storage.createGroup(name, limit);
-    this.setData({ showCreateGroupModal: false });
-    this.refreshGroupView();
-    wx.showToast({ title: '已绑定为默认同步群', icon: 'success' });
+    wx.showLoading({ title: '绑定中...' });
+    try {
+      await storage.createGroup(name, this.data.newGroupLimit);
+      wx.hideLoading();
+      this.setData({ showCreateGroupModal: false, activeMode: 'group' });
+      this.loadGroupView();
+      wx.showToast({ title: '已绑定为默认群', icon: 'success' });
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '绑定失败', icon: 'none' });
+    }
   },
 
-  /**
-   * 微信原生转发回调（方案 1：发出带有 activityId 的动态消息卡片）
-   */
   onShareAppMessage() {
     const payload = this.data.sharePayload;
     const group = (payload && payload.group) || this.data.currentGroup;
-    const groupId = group ? group.id : 'g1';
-    const groupName = group ? group.name : '自律健身搭子群';
-    const activityId = (payload && payload.activityId) || (group && group.activityId) || '';
-    const roomLimit = (group && group.roomLimit) || 50;
 
-    storage.markDailyCardSent(groupId);
+    if (!group || this.data.activeMode === 'public') {
+      return {
+        title: '🏃 律动打卡公开广场：一起来坚持运动吧！',
+        path: '/pages/group/group'
+      };
+    }
+
+    const activityId = (payload && payload.activityId) || group.activityId || '';
+    const roomLimit = group.roomLimit || 50;
+
+    storage.markDailyCardSent(group.id);
     setTimeout(() => {
-      this.refreshGroupView();
+      this.loadGroupView();
     }, 500);
 
     return {
-      title: `🔥 「${groupName}」今日运动打卡接龙（打卡自动更新人数）`,
-      path: `/pages/group/group?groupId=${encodeURIComponent(groupId)}&groupName=${encodeURIComponent(groupName)}&activityId=${encodeURIComponent(activityId)}&roomLimit=${roomLimit}`
+      title: `🔥 「${group.name}」今日运动打卡接龙`,
+      path: `/pages/group/group?tab=group&groupId=${encodeURIComponent(group.id)}&groupName=${encodeURIComponent(group.name)}&activityId=${encodeURIComponent(activityId)}&roomLimit=${roomLimit}`
     };
   }
 });

@@ -1,7 +1,6 @@
 {
   "description": "律动打卡 - 微信小程序（支持微信群动态消息自动同步）",
   "miniprogramRoot": "miniprogram/",
-  "cloudfunctionRoot": "cloudfunctions/",
   "compileType": "miniprogram",
   "libVersion": "3.4.0",
   "appid": "wx5824b11944edf972",

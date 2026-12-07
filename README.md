@@ -1,49 +1,50 @@
-# 律动打卡 - 微信小程序（支持微信群动态消息自动刷新）
+# 律动打卡 - 微信小程序（Python + PostgreSQL 自建后端版）
 
-基于微信小程序原生框架 + 微信云开发（CloudBase）构建的运动打卡小程序。
+基于 **微信小程序原生框架 + Python (FastAPI) + PostgreSQL 16 + Docker Compose** 构建，完全使用自建服务器，不依赖微信云开发。
 
-## 核心功能亮点
+## 核心功能
 
-1. **首页聚焦「连续打卡记录与日期」**
-   - 移除「微信运动」与「今日计划进度」，顶部主视觉卡片着重展示 **连续打卡天数**、**连续打卡起止日期区间**、**历史最长连续 / 累计打卡天数**。
-   - 内置 **近 7 天连续打卡日期条**，并支持点击展开 **完整月份打卡日历** 查看历史连续记录。
-2. **方案 1：微信群动态消息卡片（`UpdatableMessage`）自动刷新**
-   - 每天只需任意群友发送 **1 次**「今日群动态卡片」到微信群。
-   - 当天其他群友或你本人在小程序完成打卡后，云函数会自动调用微信官方接口 `updatableMessage.setUpdatableMsg`，**静默刷新微信群里这张卡片的打卡人数**，无需每人反复转发刷屏。
+1. **首页着重展示「连续打卡记录与日期」**
+   - 移除「微信运动」与「今日计划进度」，顶部主视觉卡片聚焦展示 **超大连续打卡天数**、**连续起止日期区间**、**历史最长连续 / 累计打卡天数**。
+   - 内置 **近 7 天打卡日期条** 与可展开的 **完整月份打卡日历**。
+2. **方案 1：微信群动态消息卡片（`UpdatableMessage`）自动同步**
+   - 每天任意一人发 **1 次**「今日群动态卡片」到微信群；
+   - 之后自己或群友在小程序打卡时，自建 Python 后端自动写入 PostgreSQL，并调用微信官方 `setUpdatableMsg` 接口 **静默刷新群聊里的卡片人数**。
 3. **双模式打卡 + 8 大运动分类周期计划**
-   - 今日计划支持 **「一键完成」** 与 **「记录实况」**（应对天气/状态变动），另支持 **「临时加练打卡」**。
-   - 运动计划支持 8 大分类（跑步、力量健身、徒步登山、球类运动、骑行、游泳、瑜伽普拉提、燃脂有氧）及 **按周 / 按月循环**。
+   - 支持「一键完成」「记录实况」「临时加练」及按周/按月循环计划。
 
 ---
 
-## 快速运行与真机配置步骤
+## 一、本地快速调试
 
-### 第一步：用微信开发者工具导入项目
-1. 打开 **微信开发者工具**，点击「导入项目」。
-2. 项目目录选择：`d:\APP\运动打卡小程序`。
-3. 填入你的微信小程序 **AppID**（注：使用微信云开发和动态消息真机联调必须填写正式的个人或企业小程序 AppID，不能使用测试号/游客模式）。
-
-> 💡 如果你想先快速看页面效果：直接用游客模式打开也能完整体验全部界面、连续打卡日期日历、计划管理与本地模拟群同步。
-
-### 第二步：开通微信云开发并部署云函数（启用真实动态消息自动刷新）
-1. 在微信开发者工具顶部点击 **「云开发」**，开通并创建一个云环境，复制你的 **环境 ID**（如 `cloud1-xxxxxxxx`）。
-2. 打开 `miniprogram/app.js`，将 `cloudEnvId` 填入你的环境 ID：
-   ```js
-   globalData: {
-     cloudEnvId: 'cloud1-xxxxxxxx', // 填入你的云开发环境 ID
-     ...
-   }
+1. 复制 `.env.example` 为 `.env`，填入你的 `WECHAT_APP_SECRET`（在微信公众平台 → 开发管理 → 开发设置中获取）。
+2. 启动 PostgreSQL + Python 后端：
+   ```powershell
+   docker compose up --build -d
    ```
-3. 在云开发控制台 -> **数据库** 中新建 2 个集合（权限可先设为「所有用户可读，仅创建者可读写」或交由云函数统一读写）：
-   - `group_daily_cards`（存储每个微信群每日的动态消息 `activityId` 与实时人数）
-   - `group_checkins`（存储群友每日打卡实况动态流）
-4. 在微信开发者工具左侧目录中，右键点击 `cloudfunctions/groupCard` 文件夹，选择 **「上传并部署：云端安装依赖」**。
+   检查健康状态：`http://127.0.0.1:8010/api/health`
+3. 在 **微信开发者工具** 中打开本目录：
+   - 右上角 **「详情 → 本地设置」** 勾选 **「不校验合法域名、web-view、TLS 版本以及 HTTPS 证书」**；
+   - 即可与本地 `http://127.0.0.1:8010` 直接联调。
 
-### 第三步：真机体验「动态消息卡片自动更新」
-1. 点击开发者工具顶部的 **「真机调试」** 或 **「预览」**，用微信扫码打开小程序。
-2. 在首页或「群打卡圈」点击 **「发送今日动态卡片到微信群」**，选择你的打卡微信群发出（每天仅需发 1 次）。
-3. 自己或群友点开该卡片进入小程序并完成一次打卡。
-4. 切回微信群聊界面，即可看到刚才那张卡片底部的打卡人数 **已自动实时更新**！
+---
+
+## 二、部署到你的服务器（与「落点之间」同机）
+
+你在「落点之间（`between-points`）」使用的是同一台服务器：
+- **SSH 别名**：`paperwhisperer`（`root@43.129.232.134`）
+- **现有主域名**：`whisperer.top`（落点之间用的是 `https://weight.whisperer.top`）
+
+上线步骤：
+1. 在域名 DNS 解析中新增一条 A 记录：`sport.whisperer.top` → `43.129.232.134`；
+2. 将本项目上传到服务器（如 `/opt/sport-checkin`），配置 `.env` 后执行：
+   ```bash
+   docker compose up --build -d
+   ```
+   *(后端绑定在 `127.0.0.1:8010`，不会与落点之间的 `4173` / `8000` 端口冲突。)*
+3. 参考 `deploy/nginx-sport.conf` 配置 Nginx 反向代理与 HTTPS 证书；
+4. 在微信公众平台 → **开发管理 → 开发设置 → 服务器域名** 中，将 `https://sport.whisperer.top` 加入 **request 合法域名**；
+5. 将 `miniprogram/app.js` 中的 `apiBaseUrl` 改为 `'https://sport.whisperer.top'`，即可真机预览与发布上线。
 
 ---
 
@@ -51,25 +52,22 @@
 
 ```text
 d:\APP\运动打卡小程序\
-├── project.config.json               # 微信小程序工程配置
-├── sitemap.json                      # 微信索引配置
-├── README.md                         # 本使用说明
-├── cloudfunctions/
-│   └── groupCard/                    # 方案 1 动态消息云函数
-│       ├── config.json               # 声明 updatableMessage.createActivityId & setUpdatableMsg 权限
-│       ├── package.json
-│       └── index.js
+├── project.config.json          # 小程序工程配置（AppID: wx5824b11944edf972）
+├── docker-compose.yml           # PostgreSQL 16 + Python FastAPI 后端（端口 8010）
+├── .env.example                 # 环境变量模板
+├── deploy/
+│   └── nginx-sport.conf         # Nginx HTTPS 反代示例
+├── backend/
+│   ├── Dockerfile
+│   ├── requirements.txt         # fastapi, uvicorn, psycopg[binary], httpx
+│   ├── config.py                # 配置加载
+│   ├── db.py                    # PostgreSQL 连接与自动建表
+│   ├── wechat.py                # code2Session / access_token 缓存 / createActivityId / setUpdatableMsg
+│   └── main.py                  # FastAPI 接口入口
 └── miniprogram/
-    ├── app.js                        # 云开发初始化 & 微信群动态卡片进入参数绑定
-    ├── app.json                      # 路由与底部 Tab 配置
-    ├── app.wxss                      # 全局样式
-    ├── images/tab/                   # 底部导航栏 PNG 图标
-    ├── utils/
-    │   ├── constants.js              # 8 大运动分类与周期配置
-    │   ├── date.js                   # 连续打卡天数、起止日期、近 7 天条与月历计算
-    │   └── storage.js                # 状态持久化 + 动态消息 API 同步封装
-    └── pages/
-        ├── today/                    # Tab 1：今日打卡（着重展示连续打卡记录与日期）
-        ├── plans/                    # Tab 2：运动计划管理
-        └── group/                    # Tab 3：群打卡圈 & 动态消息卡片管理中心
+    ├── app.js                   # 自建后端地址配置 & 群动态卡片入口绑定
+    ├── utils/api.js             # wx.request 封装（对接 FastAPI 后端）
+    ├── utils/storage.js         # 本地持久层 + 自建后端动态卡片同步
+    ├── utils/date.js            # 连续打卡天数、起止日期、近 7 天条与月历
+    └── pages/                   # today / plans / group 三个页面
 ```

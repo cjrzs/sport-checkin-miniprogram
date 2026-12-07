@@ -31,7 +31,7 @@
       },
       {
         "pagePath": "pages/group/group",
-        "text": "群打卡圈",
+        "text": "打卡圈",
         "iconPath": "images/tab/group.png",
         "selectedIconPath": "images/tab/group-active.png"
       }

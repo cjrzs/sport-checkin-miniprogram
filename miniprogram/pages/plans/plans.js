@@ -82,6 +82,7 @@ Page({
     if (!plan) return;
     plan.active = Boolean(e.detail.value);
     storage.saveState(state);
+    storage.pushProfileToServer(state);
     this.refreshPlans();
     wx.showToast({
       title: plan.active ? `已启用「${plan.name}」` : `已暂停「${plan.name}」`,
@@ -97,6 +98,7 @@ Page({
     plan.forToday = true;
     plan.active = true;
     storage.saveState(state);
+    storage.pushProfileToServer(state);
     this.refreshPlans();
     wx.showToast({ title: '已加入今日打卡', icon: 'success' });
   },
@@ -115,6 +117,7 @@ Page({
         if (!res.confirm) return;
         state.plans = state.plans.filter(p => p.id !== planId);
         storage.saveState(state);
+        storage.pushProfileToServer(state);
         this.refreshPlans();
         wx.showToast({ title: '已删除计划', icon: 'none' });
       }
@@ -258,6 +261,7 @@ Page({
     const state = storage.loadState();
     state.plans.unshift(newPlan);
     storage.saveState(state);
+    storage.pushProfileToServer(state);
 
     this.setData({ showCreateModal: false });
     this.refreshPlans();

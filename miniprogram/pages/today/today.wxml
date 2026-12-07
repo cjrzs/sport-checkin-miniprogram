@@ -1,115 +1,86 @@
 <!-- miniprogram/pages/today/today.wxml -->
 <view class="page-container">
 
-  <!-- ================= 顶部主视觉：着重显示连续打卡记录与日期 ================= -->
-  <view class="streak-hero {{streakStats.checkedInToday ? 'streak-hero-lit' : ''}}">
-    <!-- 背景光晕装饰 -->
-    <view class="hero-glow hero-glow-1"></view>
-    <view class="hero-glow hero-glow-2"></view>
+  <!-- ================= 顶部精简主卡：日期 + 总打卡数 + 今日待打卡 + 完整日历 ================= -->
+  <view class="summary-card">
+    <view class="card-glow"></view>
 
-    <!-- 顶部日期与续卡状态 -->
-    <view class="hero-top-row">
-      <view class="hero-date-pill">
-        <text class="hero-date-icon">📅</text>
-        <text class="hero-date-text">{{todayFullLabel}}</text>
-      </view>
-      <view class="hero-status-pill {{streakStats.checkedInToday ? 'status-done' : 'status-pending'}}">
-        <text>{{streakStats.checkedInToday ? '🔥 今日已续卡' : '⏳ 今日待续卡'}}</text>
+    <!-- 第一行：日期 + 昵称设置入口 -->
+    <view class="summary-top">
+      <view class="date-label">📅 {{todayShortLabel}}</view>
+      <view class="user-nick-btn" bindtap="openNicknameModal">
+        <text class="user-avatar-mini">{{user.avatarText}}</text>
+        <text class="user-nick-text">{{user.name}}</text>
+        <text class="user-nick-edit">✎</text>
       </view>
     </view>
 
-    <!-- 核心大号连续打卡天数展示 -->
-    <view class="hero-main-streak">
-      <view class="streak-kicker">连续打卡记录</view>
-      <view class="streak-number-row">
-        <text class="streak-flame">🔥</text>
-        <text class="streak-big-num">{{streakStats.currentStreak}}</text>
-        <text class="streak-unit">天</text>
-      </view>
-      <view class="streak-range-badge">
-        <text class="streak-range-label">连续日期</text>
-        <text class="streak-range-value">{{streakStats.rangeText}}</text>
-      </view>
-      <view wx:if="{{!streakStats.checkedInToday}}" class="streak-hint">
-        今天完成任意一项运动，即点亮连续第 {{streakStats.currentStreak + 1}} 天
-      </view>
-    </view>
-
-    <!-- 关键记录对比指标 -->
-    <view class="hero-metrics-row">
-      <view class="hero-metric-item">
-        <text class="metric-label">历史最长连续</text>
-        <text class="metric-val">{{streakStats.longestStreak}} 天</text>
-      </view>
-      <view class="metric-divider"></view>
-      <view class="hero-metric-item">
-        <text class="metric-label">累计打卡日期</text>
-        <text class="metric-val">{{streakStats.totalDays}} 天</text>
-      </view>
-    </view>
-
-    <!-- 嵌入式近 7 天连续打卡日期条 -->
-    <view class="recent-week-box">
-      <view class="recent-week-header">
-        <text class="recent-week-title">近 7 天打卡日期记录</text>
-        <view class="calendar-entry-btn" bindtap="openCalendarModal">
-          <text>完整日历 ›</text>
+    <!-- 第二行：总打卡数 + 今日待打卡 + 完整日历 -->
+    <view class="summary-main">
+      <view class="total-block">
+        <text class="total-label">总打卡记录</text>
+        <view class="total-num-row">
+          <text class="total-num">{{totalDays}}</text>
+          <text class="total-unit">天</text>
         </view>
       </view>
-      <view class="recent-week-grid">
-        <view wx:for="{{recent7Days}}" wx:key="key" class="day-col">
-          <text class="day-week {{item.isToday ? 'day-week-today' : ''}}">{{item.weekday}}</text>
-          <view class="day-dot {{item.checked ? 'day-dot-checked' : ''}} {{item.isToday && !item.checked ? 'day-dot-today-pending' : ''}}">
-            <text wx:if="{{item.checked}}" class="day-check-mark">✓</text>
-            <text wx:else class="day-num-text">{{item.dayNum}}</text>
-          </view>
-          <text class="day-date-str">{{item.shortDate}}</text>
+
+      <view class="summary-right">
+        <view class="pending-pill {{pendingCount === 0 && todayPlans.length > 0 ? 'pending-pill-done' : ''}}">
+          <text wx:if="{{todayPlans.length === 0}}">{{checkedInToday ? '今日已打卡 ✓' : '今日待打卡'}}</text>
+          <text wx:elif="{{pendingCount > 0}}">今日待打卡 {{pendingCount}} 项</text>
+          <text wx:else>今日待打卡已清零 ✓</text>
+        </view>
+        <view class="calendar-btn" bindtap="openCalendarModal">
+          <text>完整日历 ›</text>
         </view>
       </view>
     </view>
   </view>
 
-  <!-- ================= 方案 1：微信群动态消息卡片联动条 ================= -->
+  <!-- ================= 可选：已绑定微信群的动态卡片联动条（简短按钮） ================= -->
   <view class="group-sync-bar" wx:if="{{boundGroup}}">
     <view class="sync-bar-left" bindtap="goGroupTab">
       <view class="sync-dot {{boundGroup.sentToday ? 'sync-dot-live' : 'sync-dot-idle'}}"></view>
       <view class="sync-bar-info">
         <view class="sync-bar-title">
           <text class="sync-group-name">{{boundGroup.name}}</text>
-          <text class="sync-badge">{{boundGroup.sentToday ? '动态卡片自动同步中' : '今日未发动态卡'}}</text>
+          <text class="sync-badge">{{boundGroup.sentToday ? '自动同步中' : '未发动态卡'}}</text>
         </view>
         <view class="sync-bar-sub" wx:if="{{boundGroup.sentToday}}">
-          今日已有 {{boundGroup.memberCount}}/{{boundGroup.roomLimit}} 人打卡 · 打卡自动刷新群卡片
+          今日 {{boundGroup.memberCount}}/{{boundGroup.roomLimit}} 人 · 打卡自动刷新群卡
         </view>
         <view class="sync-bar-sub" wx:else>
-          发 1 次动态卡片到群，后续群友打卡全部自动刷新
+          发 1 次到群，后续群友打卡自动刷新
         </view>
       </view>
     </view>
     <button
       open-type="share"
-      data-share-type="groupDynamicCard"
       class="sync-share-btn {{boundGroup.sentToday ? 'sync-share-btn-subtle' : ''}}"
     >
-      {{boundGroup.sentToday ? '再发一次' : '发群卡片'}}
+      {{boundGroup.sentToday ? '重发' : '发群卡'}}
     </button>
   </view>
 
-  <!-- ================= 今日运动计划标题栏 ================= -->
+  <!-- ================= 今日运动计划 ================= -->
   <view class="section-header">
     <view class="section-title-wrap">
-      <text class="section-title">今日运动计划</text>
+      <text class="section-title">今日待打卡</text>
       <text class="section-count">{{todayPlans.length}} 项</text>
     </view>
     <view class="section-link" bindtap="goPlansTab">管理计划 →</view>
   </view>
 
-  <!-- 无计划空态 -->
+  <!-- 无计划空态（新用户友好引导，无假数据） -->
   <view wx:if="{{todayPlans.length === 0}}" class="card empty-card">
     <text class="empty-emoji">🗓️</text>
-    <view class="empty-title">今天暂无安排固定计划</view>
-    <view class="empty-desc">可以去新建周期计划，或直接记录一次临时加练点亮今日连续打卡</view>
-    <view class="empty-btn" bindtap="goPlansTab">+ 去新建计划</view>
+    <view class="empty-title">今天还没有安排固定计划</view>
+    <view class="empty-desc">可直接点击下方「临时加练打卡」，或快速添加常用运动计划</view>
+    <view class="empty-actions">
+      <view class="empty-btn-primary" bindtap="handleImportStarter">✨ 导入推荐计划</view>
+      <view class="empty-btn-secondary" bindtap="goPlansTab">+ 自定义计划</view>
+    </view>
   </view>
 
   <!-- 今日计划卡片列表 -->
@@ -129,7 +100,7 @@
             <text class="tag {{item.catCls}}">{{item.catName}}</text>
             <text wx:if="{{!item.completedToday}}" class="tag tag-gray">{{item.cycleLabel}}</text>
             <text wx:elif="{{item.checkinData.isCustom}}" class="tag tag-amber">实况微调</text>
-            <text wx:else class="tag tag-green">按计划完成</text>
+            <text wx:else class="tag tag-green">已完成</text>
             <text wx:if="{{item.completedToday}}" class="plan-time">{{item.checkinData.time}}</text>
           </view>
           <view class="plan-name">{{item.name}}</view>
@@ -151,7 +122,7 @@
       <view wx:else>
         <view class="actual-box">
           <view class="actual-head">
-            <text class="actual-title">今日实况记录</text>
+            <text class="actual-title">今日实况</text>
             <text class="actual-pill">{{item.checkinData.mood}} · {{item.checkinData.duration}}</text>
           </view>
           <view class="actual-text">{{item.checkinData.actualText}}</view>
@@ -159,12 +130,13 @@
         <view class="done-footer">
           <text class="edit-link" data-id="{{item.id}}" bindtap="openCustomLogModal">修改实况</text>
           <button
+            wx:if="{{boundGroup}}"
             open-type="share"
-            data-share-type="groupDynamicCard"
             class="mini-share-btn"
           >
-            📤 分享群动态卡
+            发群卡
           </button>
+          <text wx:else class="edit-link-green" bindtap="goGroupTab">去打卡圈看看 →</text>
         </view>
       </view>
     </view>
@@ -179,13 +151,13 @@
           <view class="extra-icon {{item.catCls}}">{{item.catEmoji}}</view>
           <view>
             <view class="extra-name-row">
-              <text class="extra-name">{{item.catName}} · 临时加练</text>
+              <text class="extra-name">{{item.catName}} · 加练</text>
               <text class="tag tag-purple">加练</text>
             </view>
             <view class="extra-sub">{{item.time}} · {{item.duration}} · {{item.mood}}</view>
           </view>
         </view>
-        <button open-type="share" data-share-type="groupDynamicCard" class="mini-share-btn">发群卡片</button>
+        <button wx:if="{{boundGroup}}" open-type="share" class="mini-share-btn">发群卡</button>
       </view>
       <view class="extra-note">{{item.actualText}}</view>
     </view>
@@ -197,21 +169,21 @@
     <text>临时加练打卡（任选 8 大分类）</text>
   </view>
 
-  <!-- ================= 弹窗 1：完整连续打卡日历 ================= -->
+  <!-- ================= 弹窗 1：完整打卡日历 ================= -->
   <view wx:if="{{showCalendarModal}}" class="modal-mask" bindtap="closeCalendarModal">
     <view class="bottom-sheet" catchtap="noop">
       <view class="sheet-handle"></view>
       <view class="sheet-header">
         <view>
-          <view class="sheet-title">连续打卡日历</view>
-          <view class="sheet-subtitle">当前已连续打卡 {{streakStats.currentStreak}} 天 · 历史最长 {{streakStats.longestStreak}} 天</view>
+          <view class="sheet-title">完整打卡日历</view>
+          <view class="sheet-subtitle">累计总打卡 {{totalDays}} 天</view>
         </view>
         <view class="close-btn" bindtap="closeCalendarModal">✕</view>
       </view>
 
       <view class="cal-nav">
         <view class="cal-nav-btn" bindtap="prevCalendarMonth">‹</view>
-        <view class="cal-nav-title">{{calendarData.title}}（本月已打卡 {{calendarData.checkedCountInMonth}} 天）</view>
+        <view class="cal-nav-title">{{calendarData.title}}（本月 {{calendarData.checkedCountInMonth}} 天）</view>
         <view class="cal-nav-btn" bindtap="nextCalendarMonth">›</view>
       </view>
 
@@ -233,19 +205,47 @@
     </view>
   </view>
 
-  <!-- ================= 弹窗 2：记录实况 / 临时加练 ================= -->
+  <!-- ================= 弹窗 2：设置我的昵称（支持微信昵称快捷填入） ================= -->
+  <view wx:if="{{showNicknameModal}}" class="modal-mask" bindtap="closeNicknameModal">
+    <view class="bottom-sheet" catchtap="noop">
+      <view class="sheet-handle"></view>
+      <view class="sheet-header">
+        <view>
+          <view class="sheet-title">设置我的昵称</view>
+          <view class="sheet-subtitle">将显示在公开打卡圈与微信群打卡记录中</view>
+        </view>
+        <view class="close-btn" bindtap="closeNicknameModal">✕</view>
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">输入昵称（点输入框可直接使用微信昵称）</view>
+        <input
+          type="nickname"
+          class="nick-input"
+          value="{{nicknameDraft}}"
+          bindinput="onNicknameInput"
+          bindblur="onNicknameInput"
+          placeholder="请输入你的昵称"
+          maxlength="20"
+        />
+      </view>
+
+      <view class="primary-btn" bindtap="saveNickname">保存昵称</view>
+    </view>
+  </view>
+
+  <!-- ================= 弹窗 3：记录实况 / 临时加练 ================= -->
   <view wx:if="{{showLogModal}}" class="modal-mask" bindtap="closeLogModal">
     <view class="bottom-sheet" catchtap="noop">
       <view class="sheet-handle"></view>
       <view class="sheet-header">
         <view>
           <view class="sheet-title">{{logMode === 'custom' ? '记录今日运动实况' : '临时加练打卡'}}</view>
-          <view class="sheet-subtitle">{{logMode === 'custom' ? '计划有变动也没关系，动起来就能延续连续打卡！' : '计划之外突然想运动？任选 8 大分类随时记录'}}</view>
+          <view class="sheet-subtitle">{{logMode === 'custom' ? '计划有变动也没关系，如实记录今天运动' : '任选 8 大分类随时打卡'}}</view>
         </view>
         <view class="close-btn" bindtap="closeLogModal">✕</view>
       </view>
 
-      <!-- 临时加练分类选择 -->
       <view wx:if="{{logMode === 'extra'}}" class="form-block">
         <view class="form-label">选择运动分类</view>
         <view class="cat-grid">
@@ -262,7 +262,6 @@
         </view>
       </view>
 
-      <!-- 原定计划对照 -->
       <view wx:if="{{logMode === 'custom' && logOrigPlan}}" class="orig-plan-box">
         <view class="orig-plan-icon {{logOrigPlan.catCls}}">{{logOrigPlan.catEmoji}}</view>
         <view class="orig-plan-info">
@@ -271,7 +270,6 @@
         </view>
       </view>
 
-      <!-- 时长/运动量 -->
       <view class="form-block">
         <view class="form-label">实际时长 / 运动量</view>
         <view class="chip-wrap">
@@ -287,14 +285,13 @@
         </view>
       </view>
 
-      <!-- 具体内容 -->
       <view class="form-block">
         <view class="form-label">今天具体做了什么？</view>
         <textarea
           class="note-textarea"
           value="{{logNote}}"
           bindinput="onLogNoteInput"
-          placeholder="例如：下雨改室内爬楼30分钟，拉伸了10分钟，大汗淋漓！"
+          placeholder="例如：下雨改室内爬楼30分钟，拉伸了10分钟！"
           maxlength="200"
         />
         <scroll-view scroll-x class="quick-notes-scroll" enhanced show-scrollbar="{{false}}">
@@ -313,7 +310,6 @@
         </scroll-view>
       </view>
 
-      <!-- 状态 -->
       <view class="form-block">
         <view class="form-label">今日运动状态</view>
         <view class="mood-grid">
@@ -329,47 +325,56 @@
         </view>
       </view>
 
-      <view class="primary-btn" bindtap="submitLogForm">确认打卡并同步群动态卡片</view>
+      <view class="public-toggle-row">
+        <view>
+          <view class="public-toggle-title">同步到「公开打卡圈」</view>
+          <view class="public-toggle-sub">开启后大家都能在广场看到你的运动动态</view>
+        </view>
+        <switch checked="{{publishToPublic}}" color="#07C160" bindchange="onPublishPublicChange" />
+      </view>
+
+      <view class="primary-btn" bindtap="submitLogForm">确认打卡</view>
     </view>
   </view>
 
-  <!-- ================= 弹窗 3：打卡成功 & 动态卡片自动同步反馈 ================= -->
+  <!-- ================= 弹窗 4：打卡成功反馈 ================= -->
   <view wx:if="{{showSuccessModal && successInfo}}" class="modal-mask modal-mask-center" bindtap="closeSuccessModal">
     <view class="success-dialog" catchtap="noop">
       <view class="dialog-close" bindtap="closeSuccessModal">✕</view>
 
       <view class="success-head">
-        <view class="success-icon-wrap">🔥</view>
-        <view class="success-title">连续打卡第 {{successInfo.streak}} 天！</view>
-        <view class="success-date-range">{{successInfo.rangeText}}</view>
+        <view class="success-icon-wrap">🎉</view>
+        <view class="success-title">打卡成功！</view>
+        <view class="success-sub">总打卡已累计 <text class="success-days">{{successInfo.totalDays}}</text> 天</view>
       </view>
 
-      <!-- 方案 1 动态卡片同步状态反馈 -->
-      <view class="sync-result-box {{successInfo.cardActiveToday ? 'sync-result-auto' : 'sync-result-first'}}">
-        <view class="sync-result-title">
-          <text>{{successInfo.cardActiveToday ? '✅ 已自动同步更新微信群动态卡片' : '📢 微信群今日动态卡片待发起'}}</text>
+      <!-- 同步反馈 -->
+      <view class="sync-result-box {{successInfo.cardActiveToday ? 'sync-result-auto' : 'sync-result-info'}}">
+        <view class="sync-result-title" wx:if="{{successInfo.publishedPublic}}">
+          ✅ 已同步到「公开打卡圈」
         </view>
-        <view class="sync-result-desc" wx:if="{{successInfo.cardActiveToday}}">
-          「{{successInfo.groupName}}」里的动态接龙卡片已自动刷新为 {{successInfo.memberCount}}/{{successInfo.roomLimit}} 人已打卡，无需手动转发！
+        <view class="sync-result-desc" wx:if="{{successInfo.hasGroup && successInfo.cardActiveToday}}">
+          「{{successInfo.groupName}}」群动态卡片已自动刷新为 {{successInfo.memberCount}}/{{successInfo.roomLimit}} 人，无需重复转发！
+        </view>
+        <view class="sync-result-desc" wx:elif="{{successInfo.hasGroup}}">
+          你已绑定「{{successInfo.groupName}}」，点下方「发群卡」发一次到群，今天群友打卡都会自动更新卡片。
         </view>
         <view class="sync-result-desc" wx:else>
-          你是「{{successInfo.groupName}}」今天发起动态接龙的人！点击下方发送 1 次到群里，今天之后所有群友打卡都会自动更新这张卡片。
+          无需加群也能在打卡圈看到大家！如需联动微信群动态卡片，可随时在「打卡圈 → 群打卡圈」绑定。
         </view>
       </view>
 
-      <!-- 按钮区 -->
       <view class="success-actions">
         <button
-          wx:if="{{!successInfo.cardActiveToday}}"
+          wx:if="{{successInfo.hasGroup && !successInfo.cardActiveToday}}"
           open-type="share"
-          data-share-type="groupDynamicCard"
           class="primary-btn"
         >
-          📤 发送今日群动态卡片到微信群
+          发群卡
         </button>
-        <view wx:else class="primary-btn" bindtap="closeSuccessModal">太棒了，知道了</view>
+        <view wx:else class="primary-btn" bindtap="closeSuccessModal">完成</view>
 
-        <view class="secondary-btn" bindtap="copyRelayText">复制群接龙文案</view>
+        <view class="secondary-btn" bindtap="copyRelayText">复制打卡文案</view>
       </view>
     </view>
   </view>

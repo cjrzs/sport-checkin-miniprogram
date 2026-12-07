@@ -12,15 +12,12 @@ const {
 
 Page({
   data: {
-    todayFullLabel: '',
-    streakStats: {
-      currentStreak: 0,
-      longestStreak: 0,
-      totalDays: 0,
-      checkedInToday: false,
-      rangeText: ''
-    },
-    recent7Days: [],
+    todayShortLabel: '',
+    user: { name: '运动搭子', avatarText: '运' },
+    totalDays: 0,
+    checkedInToday: false,
+    pendingCount: 0,
+    publishToPublic: true,
     boundGroup: null,
     todayPlans: [],
     extraCheckins: [],
@@ -31,9 +28,13 @@ Page({
     calMonth: 0,
     calendarData: { title: '', checkedCountInMonth: 0, cells: [] },
 
+    // 昵称设置弹窗
+    showNicknameModal: false,
+    nicknameDraft: '',
+
     // 记录实况 / 临时加练弹窗
     showLogModal: false,
-    logMode: 'custom', // 'custom' | 'extra'
+    logMode: 'custom',
     logPlanId: '',
     logOrigPlan: null,
     logCategoryId: 'hiit',
@@ -45,12 +46,17 @@ Page({
     moodOptions: MOOD_OPTIONS,
     quickNotes: QUICK_NOTES,
 
-    // 打卡成功反馈弹窗
+    // 打卡成功弹窗
     showSuccessModal: false,
     successInfo: null,
-
-    // 当前准备好用于转发的动态消息参数
     sharePayload: null
+  },
+
+  onLoad() {
+    // 首次启动等待云端同步后自动刷新界面
+    storage.hydrateFromServer().then(() => {
+      this.refreshPage();
+    });
   },
 
   onShow() {
@@ -60,8 +66,7 @@ Page({
   async refreshPage() {
     const state = storage.loadState();
     const todayKey = dateUtil.getTodayKey();
-    const streakStats = dateUtil.calculateStreakStats(state.checkinDates);
-    const recent7Days = dateUtil.buildRecent7Days(state.checkinDates);
+    const totalStats = dateUtil.calculateTotalStats(state.checkinDates);
 
     const todayPlans = state.plans
       .filter(p => p.active && p.forToday)
@@ -75,6 +80,8 @@ Page({
           cycleLabel: formatCycleBadge(p)
         };
       });
+
+    const pendingCount = todayPlans.filter(p => !p.completedToday).length;
 
     const extraCheckins = (state.extraCheckins || []).map(item => {
       const cat = getCategory(item.categoryId);
@@ -91,7 +98,7 @@ Page({
       id: group.id,
       name: group.name,
       roomLimit: group.roomLimit || 50,
-      memberCount: storage.countGroupTodayMembers(group),
+      memberCount: (group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.memberCount) || 0,
       sentToday: Boolean(group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.sentToday),
       activityId: (group.dailyCard && group.dailyCard.activityId) || ''
     } : null;
@@ -101,9 +108,12 @@ Page({
     const calMonth = this.data.calMonth || (now.getMonth() + 1);
 
     this.setData({
-      todayFullLabel: dateUtil.getTodayFullLabel(),
-      streakStats,
-      recent7Days,
+      todayShortLabel: dateUtil.getTodayShortLabel(),
+      user: state.user,
+      totalDays: totalStats.totalDays,
+      checkedInToday: totalStats.checkedInToday,
+      pendingCount,
+      publishToPublic: state.publishToPublic !== false,
       boundGroup,
       todayPlans,
       extraCheckins,
@@ -112,10 +122,11 @@ Page({
       calendarData: dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates)
     });
 
-    // 提前初始化当前页面的微信动态消息菜单（方案 1）
     if (boundGroup) {
       const sharePayload = await storage.prepareGroupDynamicShare(boundGroup.id);
       this.setData({ sharePayload });
+    } else {
+      this.setData({ sharePayload: null });
     }
   },
 
@@ -129,7 +140,48 @@ Page({
     wx.switchTab({ url: '/pages/group/group' });
   },
 
-  // ================= 完整连续打卡日历 =================
+  handleImportStarter() {
+    storage.importStarterPlans();
+    this.refreshPage();
+    wx.showToast({ title: '已导入 2 项推荐计划', icon: 'success' });
+  },
+
+  // ================= 昵称设置 =================
+  openNicknameModal() {
+    this.setData({
+      showNicknameModal: true,
+      nicknameDraft: this.data.user.name || ''
+    });
+  },
+
+  closeNicknameModal() {
+    this.setData({ showNicknameModal: false });
+  },
+
+  onNicknameInput(e) {
+    this.setData({ nicknameDraft: e.detail.value });
+  },
+
+  async saveNickname() {
+    const val = (this.data.nicknameDraft || '').trim();
+    if (!val) {
+      wx.showToast({ title: '请输入昵称', icon: 'none' });
+      return;
+    }
+    wx.showLoading({ title: '保存中...' });
+    try {
+      await storage.updateNickname(val);
+      wx.hideLoading();
+      this.setData({ showNicknameModal: false });
+      this.refreshPage();
+      wx.showToast({ title: '昵称已更新', icon: 'success' });
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '保存失败', icon: 'none' });
+    }
+  },
+
+  // ================= 完整打卡日历 =================
   openCalendarModal() {
     const state = storage.loadState();
     const now = new Date();
@@ -177,7 +229,7 @@ Page({
     });
   },
 
-  // ================= 打卡动作：一键完成 / 记录实况 / 临时加练 =================
+  // ================= 打卡动作 =================
   async handleQuickCheckin(e) {
     const planId = e.currentTarget.dataset.id;
     const state = storage.loadState();
@@ -186,25 +238,44 @@ Page({
 
     const timeStr = dateUtil.getCurrentTimeStr();
     const actualText = `按计划完成：${plan.name}（${plan.target}）`;
-    plan.completedToday = true;
-    plan.checkinData = {
-      time: timeStr,
-      isCustom: false,
-      duration: '按计划完成',
-      actualText,
-      mood: '状态爆棚'
-    };
-    storage.saveState(state);
 
-    await this.afterCheckin({
-      categoryId: plan.categoryId,
-      planName: plan.name,
-      actualText,
-      duration: '按计划完成',
-      mood: '状态爆棚',
-      isCustom: false,
-      time: timeStr
-    });
+    wx.showLoading({ title: '打卡中...' });
+    try {
+      const syncRes = await storage.submitCheckin({
+        categoryId: plan.categoryId,
+        planName: plan.name,
+        actualText,
+        duration: '按计划完成',
+        mood: '状态爆棚',
+        isCustom: false,
+        time: timeStr
+      });
+
+      const latest = storage.loadState();
+      const target = latest.plans.find(p => p.id === planId);
+      if (target) {
+        target.completedToday = true;
+        target.checkinData = {
+          time: timeStr,
+          isCustom: false,
+          duration: '按计划完成',
+          actualText,
+          mood: '状态爆棚'
+        };
+        storage.saveState(latest);
+        storage.pushProfileToServer(latest);
+      }
+
+      wx.hideLoading();
+      await this.refreshPage();
+      this.showCheckinSuccess({
+        record: { categoryId: plan.categoryId, planName: plan.name, actualText },
+        syncRes
+      });
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '打卡失败，请重试', icon: 'none' });
+    }
   },
 
   openCustomLogModal(e) {
@@ -268,78 +339,116 @@ Page({
     this.setData({ logNote: e.currentTarget.dataset.text });
   },
 
+  onPublishPublicChange(e) {
+    const val = Boolean(e.detail.value);
+    const state = storage.loadState();
+    state.publishToPublic = val;
+    storage.saveState(state);
+    this.setData({ publishToPublic: val });
+    storage.pushProfileToServer(state);
+  },
+
   async submitLogForm() {
     const { logMode, logPlanId, logCategoryId, logDuration, logMood, logNote } = this.data;
     const noteTrim = (logNote || '').trim();
     const timeStr = dateUtil.getCurrentTimeStr();
     const state = storage.loadState();
 
-    if (logMode === 'custom') {
-      const plan = state.plans.find(p => p.id === logPlanId);
-      if (!plan) return;
-      const cat = getCategory(plan.categoryId);
-      const actualText = noteTrim || `微调完成了今日${cat.name}训练，耗时 ${logDuration}。`;
-      plan.completedToday = true;
-      plan.checkinData = {
-        time: timeStr,
-        isCustom: true,
-        duration: logDuration,
-        actualText,
-        mood: logMood
-      };
-      storage.saveState(state);
-      this.setData({ showLogModal: false });
+    wx.showLoading({ title: '提交中...' });
+    try {
+      if (logMode === 'custom') {
+        const plan = state.plans.find(p => p.id === logPlanId);
+        if (!plan) {
+          wx.hideLoading();
+          return;
+        }
+        const cat = getCategory(plan.categoryId);
+        const actualText = noteTrim || `微调完成了今日${cat.name}训练，耗时 ${logDuration}。`;
 
-      await this.afterCheckin({
-        categoryId: plan.categoryId,
-        planName: plan.name,
-        actualText,
-        duration: logDuration,
-        mood: logMood,
-        isCustom: true,
-        time: timeStr
-      });
-    } else {
-      const cat = getCategory(logCategoryId);
-      const actualText = noteTrim || `临时加练${cat.name} ${logDuration}，动起来超爽！`;
-      const extraItem = {
-        id: `ex_${Date.now()}`,
-        categoryId: logCategoryId,
-        duration: logDuration,
-        actualText,
-        mood: logMood,
-        time: timeStr
-      };
-      state.extraCheckins.unshift(extraItem);
-      storage.saveState(state);
-      this.setData({ showLogModal: false });
+        const syncRes = await storage.submitCheckin({
+          categoryId: plan.categoryId,
+          planName: plan.name,
+          actualText,
+          duration: logDuration,
+          mood: logMood,
+          isCustom: true,
+          time: timeStr
+        });
 
-      await this.afterCheckin({
-        categoryId: logCategoryId,
-        planName: `${cat.name} · 临时加练`,
-        actualText,
-        duration: logDuration,
-        mood: logMood,
-        isCustom: true,
-        time: timeStr
-      });
+        const latest = storage.loadState();
+        const target = latest.plans.find(p => p.id === logPlanId);
+        if (target) {
+          target.completedToday = true;
+          target.checkinData = {
+            time: timeStr,
+            isCustom: true,
+            duration: logDuration,
+            actualText,
+            mood: logMood
+          };
+          storage.saveState(latest);
+          storage.pushProfileToServer(latest);
+        }
+
+        wx.hideLoading();
+        this.setData({ showLogModal: false });
+        await this.refreshPage();
+        this.showCheckinSuccess({
+          record: { categoryId: plan.categoryId, planName: plan.name, actualText },
+          syncRes
+        });
+      } else {
+        const cat = getCategory(logCategoryId);
+        const actualText = noteTrim || `临时加练${cat.name} ${logDuration}，动起来超爽！`;
+        const planName = `${cat.name} · 临时加练`;
+
+        const syncRes = await storage.submitCheckin({
+          categoryId: logCategoryId,
+          planName,
+          actualText,
+          duration: logDuration,
+          mood: logMood,
+          isCustom: true,
+          time: timeStr
+        });
+
+        const latest = storage.loadState();
+        latest.extraCheckins.unshift({
+          id: `ex_${Date.now()}`,
+          categoryId: logCategoryId,
+          duration: logDuration,
+          actualText,
+          mood: logMood,
+          time: timeStr
+        });
+        storage.saveState(latest);
+
+        wx.hideLoading();
+        this.setData({ showLogModal: false });
+        await this.refreshPage();
+        this.showCheckinSuccess({
+          record: { categoryId: logCategoryId, planName, actualText },
+          syncRes
+        });
+      }
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '提交失败', icon: 'none' });
     }
   },
 
-  async afterCheckin(record) {
-    const syncRes = await storage.completeCheckinAndAutoSync(record);
-    await this.refreshPage();
-
+  showCheckinSuccess({ record, syncRes }) {
     this.setData({
       showSuccessModal: true,
       successInfo: {
         record,
-        streak: syncRes.streakStats.currentStreak,
-        rangeText: syncRes.streakStats.rangeText,
-        groupName: syncRes.group ? syncRes.group.name : '我的打卡群',
+        totalDays: syncRes.totalStats.totalDays,
+        hasGroup: Boolean(syncRes.group),
+        groupName: syncRes.group ? syncRes.group.name : '',
         memberCount: syncRes.memberCount,
         roomLimit: syncRes.roomLimit,
-        cardActiveToday: syncRes.cardActiveToday
+        cardActiveToday: syncRes.cardActiveToday,
+        publishedPublic: syncRes.publishedPublic
       }
     });
   },
@@ -358,39 +467,41 @@ Page({
       `✅ ${state.user.name} 已完成今日运动！`,
       `${cat.emoji} 项目：${info.record.planName}`,
       `📝 实况：${info.record.actualText}`,
-      `🔥 连续打卡第 ${info.streak} 天（${info.rangeText}）`
+      `🏅 累计总打卡 ${info.totalDays} 天`
     ].join('\n');
 
     wx.setClipboardData({
       data: text,
       success: () => {
-        wx.showToast({ title: '接龙文案已复制', icon: 'success' });
+        wx.showToast({ title: '已复制打卡文案', icon: 'success' });
       }
     });
   },
 
-  /**
-   * 微信原生转发回调（方案 1：发出带有 activityId 的动态消息卡片）
-   */
   onShareAppMessage() {
     const payload = this.data.sharePayload;
     const group = (payload && payload.group) || this.data.boundGroup;
-    const groupId = group ? group.id : 'g1';
-    const groupName = group ? group.name : '自律健身搭子群';
-    const activityId = (payload && payload.activityId) || (group && group.activityId) || '';
-    const roomLimit = (group && group.roomLimit) || 50;
-    const streak = this.data.streakStats.currentStreak;
+    const totalDays = this.data.totalDays;
 
-    // 标记今日动态消息卡片已发出，后续打卡自动走 setUpdatableMsg 刷新
-    storage.markDailyCardSent(groupId);
+    if (!group) {
+      return {
+        title: `🏅 我已累计运动打卡 ${totalDays} 天，一起来律动打卡吧！`,
+        path: '/pages/group/group'
+      };
+    }
+
+    const activityId = (payload && payload.activityId) || group.activityId || '';
+    const roomLimit = group.roomLimit || 50;
+
+    storage.markDailyCardSent(group.id);
     setTimeout(() => {
       this.setData({ showSuccessModal: false });
       this.refreshPage();
     }, 500);
 
     return {
-      title: `🔥 我已连续打卡 ${streak} 天！点击加入「${groupName}」今日打卡接龙`,
-      path: `/pages/group/group?groupId=${encodeURIComponent(groupId)}&groupName=${encodeURIComponent(groupName)}&activityId=${encodeURIComponent(activityId)}&roomLimit=${roomLimit}`
+      title: `🔥 我已累计打卡 ${totalDays} 天！「${group.name}」今日打卡接龙`,
+      path: `/pages/group/group?tab=group&groupId=${encodeURIComponent(group.id)}&groupName=${encodeURIComponent(group.name)}&activityId=${encodeURIComponent(activityId)}&roomLimit=${roomLimit}`
     };
   }
 });

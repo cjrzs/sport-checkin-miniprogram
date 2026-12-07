@@ -1,180 +1,48 @@
 // miniprogram/utils/storage.js
-// 数据持久层 + 方案1（微信动态消息 UpdatableMessage）同步封装
+// 正式版数据持久层（零假数据 + 全量同步 PostgreSQL + 公开广场与群动态卡片双模式）
 
 const dateUtil = require('./date');
-const { getCategory } = require('./constants');
+const api = require('./api');
 
-const STORAGE_KEY = 'LV_DONG_CHECKIN_STATE_V1';
+// 升级存储 Key 版本，自动清掉旧演示假数据
+const STORAGE_KEY = 'LV_DONG_CHECKIN_STATE_V2';
+
+function pickAvatarChar(name) {
+  const s = (name || '').trim();
+  return s ? s.slice(-1) : '运';
+}
 
 function createInitialState() {
   const todayKey = dateUtil.getTodayKey();
   return {
     lastActiveDate: todayKey,
     user: {
-      name: '阿凯',
-      avatarText: '凯'
+      name: '运动搭子',
+      avatarText: '运',
+      nicknameSet: false
     },
-    // 预置截止昨天的 11 天连续打卡记录，首次打卡即可体验点亮今天 -> 连续 12 天
-    checkinDates: dateUtil.createSeedDatesEndingYesterday(11),
-    plans: [
-      {
-        id: 'p1',
-        categoryId: 'run',
-        name: '5公里节奏跑',
-        target: '配速 5\'40" · 晨跑唤醒心肺',
-        cycleType: 'weekly',
-        days: [1, 3, 5],
-        dates: [1, 15],
-        active: true,
-        forToday: true,
-        completedToday: false,
-        checkinData: null
-      },
-      {
-        id: 'p2',
-        categoryId: 'gym',
-        name: '上肢推拉力量训练',
-        target: '哑铃卧推 + 引体向上 · 45 分钟',
-        cycleType: 'weekly',
-        days: [2, 4, 6],
-        dates: [5, 20],
-        active: true,
-        forToday: true,
-        completedToday: false,
-        checkinData: null
-      },
-      {
-        id: 'p3',
-        categoryId: 'hike',
-        name: '公园 10 公里拉练',
-        target: '累计爬升 300m · 户外有氧耐力',
-        cycleType: 'monthly',
-        days: [6, 0],
-        dates: [1, 15, 28],
-        active: true,
-        forToday: true,
-        completedToday: false,
-        checkinData: null
-      },
-      {
-        id: 'p4',
-        categoryId: 'ball',
-        name: '羽毛球双打约球',
-        target: '球馆实战对抗 2 小时',
-        cycleType: 'weekly',
-        days: [6, 0],
-        dates: [10],
-        active: true,
-        forToday: false,
-        completedToday: false,
-        checkinData: null
-      },
-      {
-        id: 'p5',
-        categoryId: 'yoga',
-        name: '睡前肩颈放松拉伸',
-        target: '缓解久坐僵硬 · 20 分钟',
-        cycleType: 'weekly',
-        days: [1, 2, 3, 4, 5, 6, 0],
-        dates: [1],
-        active: false,
-        forToday: false,
-        completedToday: false,
-        checkinData: null
-      }
-    ],
+    // 正式版从真实 0 天起步
+    checkinDates: [],
+    plans: [],
     extraCheckins: [],
-    // 当前默认自动同步的微信群
-    selectedGroupId: 'g1',
+    // 打卡默认公开展示在「打卡圈 · 公开广场」
+    publishToPublic: true,
+    // 群打卡为可选增强功能（不强制加群）
+    selectedGroupId: '',
     autoSyncGroupCard: true,
-    groups: [
-      {
-        id: 'g1',
-        name: '自律健身搭子群',
-        roomLimit: 20,
-        avatars: ['🏃', '🏋️', '🧘', '🔥'],
-        // 方案1核心：今日已发到微信群的动态消息卡片状态
-        dailyCard: {
-          dateKey: todayKey,
-          activityId: '',
-          sentToday: false,
-          lastSyncTime: ''
-        },
-        feed: [
-          {
-            id: 'f1',
-            userName: '林小鹿',
-            avatarText: '鹿',
-            avatarColor: '#F59E0B',
-            categoryId: 'yoga',
-            planName: '核心普拉提塑形',
-            actualText: '按计划跟练了 40 分钟核心普拉提，腹部酸爽！',
-            isCustom: false,
-            mood: '状态爆棚',
-            streak: 19,
-            time: '14:22',
-            likes: 7,
-            liked: false
-          },
-          {
-            id: 'f2',
-            userName: '大鹏展翅',
-            avatarText: '鹏',
-            avatarColor: '#0EA5E9',
-            categoryId: 'hiit',
-            planName: '晚间跳绳 2000 个',
-            actualText: '加班回家太晚，实况改成了室内 HIIT 燃脂 20 分钟，保底不断卡！',
-            isCustom: true,
-            mood: '微调计划',
-            streak: 8,
-            time: '12:05',
-            likes: 5,
-            liked: true
-          }
-        ]
-      },
-      {
-        id: 'g2',
-        name: '周末跑团',
-        roomLimit: 50,
-        avatars: ['🏃', '🚴', '🥾', '🏅'],
-        dailyCard: {
-          dateKey: todayKey,
-          activityId: '',
-          sentToday: false,
-          lastSyncTime: ''
-        },
-        feed: [
-          {
-            id: 'f4',
-            userName: '老陈配速430',
-            avatarText: '陈',
-            avatarColor: '#4F46E5',
-            categoryId: 'run',
-            planName: '10公里有氧慢跑',
-            actualText: '晨跑 10 公里，心率控制在 145 以内，微风太舒服了。',
-            isCustom: false,
-            mood: '状态爆棚',
-            streak: 34,
-            time: '06:50',
-            likes: 15,
-            liked: false
-          }
-        ]
-      }
-    ]
+    groups: []
   };
 }
 
 function loadState() {
   let state = wx.getStorageSync(STORAGE_KEY);
-  if (!state || !state.plans) {
+  if (!state || !Array.isArray(state.plans)) {
     state = createInitialState();
     saveState(state);
     return state;
   }
 
-  // 跨天自动重置每日打卡状态与动态卡片日期
+  // 跨天自动重置每日打卡状态
   const todayKey = dateUtil.getTodayKey();
   if (state.lastActiveDate !== todayKey) {
     const now = new Date();
@@ -201,9 +69,9 @@ function loadState() {
         dateKey: todayKey,
         activityId: '',
         sentToday: false,
-        lastSyncTime: ''
-      },
-      feed: []
+        lastSyncTime: '',
+        memberCount: 0
+      }
     }));
 
     saveState(state);
@@ -220,22 +88,147 @@ function ensureInitialized() {
   return loadState();
 }
 
+/**
+ * 静默微信登录并从 PostgreSQL 合并该用户的云端数据（昵称、计划、群绑定、总打卡日期）
+ */
+async function hydrateFromServer() {
+  const state = loadState();
+  try {
+    const res = await api.loginAndHydrate(
+      state.user.nicknameSet ? state.user.name : '',
+      state.user.nicknameSet ? state.user.avatarText : ''
+    );
+    if (!res || !res.ok) return state;
+
+    if (res.user && res.user.name) {
+      state.user = {
+        name: res.user.name,
+        avatarText: res.user.avatarText || pickAvatarChar(res.user.name),
+        nicknameSet: true
+      };
+    }
+
+    // 合并云端总打卡日期（并集，防丢失）
+    const mergedDates = Array.from(new Set([...(state.checkinDates || []), ...(res.checkinDates || [])])).sort();
+    state.checkinDates = mergedDates;
+
+    // 若本地无计划而云端有计划，从云端恢复
+    if (state.plans.length === 0 && Array.isArray(res.plans) && res.plans.length > 0) {
+      state.plans = res.plans;
+    }
+    if (state.groups.length === 0 && Array.isArray(res.groups) && res.groups.length > 0) {
+      state.groups = res.groups;
+    }
+    if (!state.selectedGroupId && res.selectedGroupId) {
+      state.selectedGroupId = res.selectedGroupId;
+    }
+    if (typeof res.autoSyncGroupCard === 'boolean') {
+      state.autoSyncGroupCard = res.autoSyncGroupCard;
+    }
+    if (typeof res.publishToPublic === 'boolean') {
+      state.publishToPublic = res.publishToPublic;
+    }
+
+    saveState(state);
+  } catch (err) {
+    console.warn('[律动打卡] 云端登录同步暂不可用，使用本地缓存:', err.message);
+  }
+  return state;
+}
+
+/**
+ * 同步用户的计划、群偏好等配置到 PostgreSQL
+ */
+async function pushProfileToServer(stateOverride) {
+  const state = stateOverride || loadState();
+  const openid = await api.ensureOpenid();
+  if (!openid) return;
+  try {
+    await api.syncUserProfile({
+      openid,
+      plans: state.plans,
+      groups: state.groups,
+      selectedGroupId: state.selectedGroupId,
+      autoSyncGroupCard: state.autoSyncGroupCard,
+      publishToPublic: state.publishToPublic
+    });
+  } catch (err) {
+    console.warn('[律动打卡] 同步用户配置到云端失败:', err.message);
+  }
+}
+
+/**
+ * 更新用户昵称（过微信内容安全检测并写入 PostgreSQL）
+ */
+async function updateNickname(newName) {
+  const trimmed = (newName || '').trim();
+  if (!trimmed) {
+    throw new Error('昵称不能为空');
+  }
+  const avatarText = pickAvatarChar(trimmed);
+  const openid = await api.ensureOpenid();
+  if (openid) {
+    await api.syncUserProfile({
+      openid,
+      nickname: trimmed,
+      avatarText
+    });
+  }
+  const state = loadState();
+  state.user = {
+    name: trimmed,
+    avatarText,
+    nicknameSet: true
+  };
+  saveState(state);
+  return state.user;
+}
+
+/**
+ * 为新用户提供一键导入 2 个常用起步计划（仅在用户主动点击时触发）
+ */
+function importStarterPlans() {
+  const state = loadState();
+  const starter = [
+    {
+      id: `p_${Date.now()}_1`,
+      categoryId: 'run',
+      name: '慢跑 5 公里',
+      target: '配速舒适 · 结束后拉伸 10 分钟',
+      cycleType: 'weekly',
+      days: [1, 3, 5],
+      dates: [1, 15],
+      active: true,
+      forToday: true,
+      completedToday: false,
+      checkinData: null
+    },
+    {
+      id: `p_${Date.now()}_2`,
+      categoryId: 'gym',
+      name: '核心与上肢力量训练',
+      target: '徒手或哑铃训练 30 分钟',
+      cycleType: 'weekly',
+      days: [2, 4, 6],
+      dates: [5, 20],
+      active: true,
+      forToday: true,
+      completedToday: false,
+      checkinData: null
+    }
+  ];
+  state.plans = [...starter, ...state.plans];
+  saveState(state);
+  pushProfileToServer(state);
+  return state;
+}
+
 function getBoundGroup(state) {
+  if (!state.groups || state.groups.length === 0) return null;
+  if (!state.selectedGroupId) return state.groups[0];
   return state.groups.find(g => g.id === state.selectedGroupId) || state.groups[0];
 }
 
-/**
- * 统计群今日唯一打卡人数（用于动态消息卡片的 member_count）
- */
-function countGroupTodayMembers(group) {
-  if (!group || !Array.isArray(group.feed)) return 0;
-  const names = new Set(group.feed.map(item => item.userName));
-  return names.size;
-}
-
-/**
- * 从微信群动态卡片点进小程序时，自动绑定该群及其今日 activityId
- */
 function bindIncomingGroupCard({ groupId, groupName, activityId, roomLimit }) {
   const state = loadState();
   const todayKey = dateUtil.getTodayKey();
@@ -246,20 +239,20 @@ function bindIncomingGroupCard({ groupId, groupName, activityId, roomLimit }) {
       id: groupId,
       name: groupName || '微信运动打卡群',
       roomLimit: roomLimit || 50,
-      avatars: ['🏃', '🔥', '💪', '🏅'],
       dailyCard: {
         dateKey: todayKey,
         activityId: activityId || '',
         sentToday: Boolean(activityId),
-        lastSyncTime: ''
-      },
-      feed: []
+        lastSyncTime: dateUtil.getCurrentTimeStr(),
+        memberCount: 0
+      }
     };
     state.groups.unshift(group);
   } else {
     if (groupName) group.name = groupName;
     if (activityId) {
       group.dailyCard = {
+        ...(group.dailyCard || {}),
         dateKey: todayKey,
         activityId,
         sentToday: true,
@@ -270,45 +263,41 @@ function bindIncomingGroupCard({ groupId, groupName, activityId, roomLimit }) {
 
   state.selectedGroupId = group.id;
   saveState(state);
+  pushProfileToServer(state);
   return group;
 }
 
 /**
- * 方案 1 核心：获取/创建今日群动态消息 activityId，并调用 wx.updateShareMenu 激活当前页动态卡片分享
+ * 方案 1：获取/创建今日群动态消息 activity_id，并调用 wx.updateShareMenu 激活转发
  */
 async function prepareGroupDynamicShare(groupId) {
   const state = loadState();
   const group = state.groups.find(g => g.id === groupId) || getBoundGroup(state);
+  if (!group) return null;
+
   const todayKey = dateUtil.getTodayKey();
-  const app = getApp();
-  const memberCount = countGroupTodayMembers(group);
+  const openid = await api.ensureOpenid();
   const roomLimit = group.roomLimit || 50;
+  let memberCount = (group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.memberCount) || 0;
+  let activityId = group.dailyCard && group.dailyCard.dateKey === todayKey ? group.dailyCard.activityId : '';
+  let serverReady = false;
 
-  let activityId = group.dailyCard && group.dailyCard.dateKey === todayKey
-    ? group.dailyCard.activityId
-    : '';
-  let cloudMode = false;
-
-  if (app && app.globalData && app.globalData.cloudReady) {
-    try {
-      const res = await wx.cloud.callFunction({
-        name: 'groupCard',
-        data: {
-          action: 'getOrCreateDailyCard',
-          groupId: group.id,
-          groupName: group.name,
-          dateKey: todayKey,
-          roomLimit,
-          memberCount
-        }
-      });
-      if (res && res.result && res.result.ok && res.result.activityId) {
-        activityId = res.result.activityId;
-        cloudMode = true;
-      }
-    } catch (err) {
-      console.warn('[律动打卡] 获取云端动态消息 activityId 失败，已回退本地模式:', err);
+  try {
+    const res = await api.prepareGroupCard({
+      openid,
+      groupId: group.id,
+      groupName: group.name,
+      dateKey: todayKey,
+      roomLimit,
+      memberCount
+    });
+    if (res && res.ok && res.activityId) {
+      activityId = res.activityId;
+      memberCount = Number(res.memberCount || memberCount);
+      serverReady = Boolean(res.wechatReady) && !activityId.startsWith('local_');
     }
+  } catch (err) {
+    console.warn('[律动打卡] 准备群动态卡片失败:', err.message);
   }
 
   if (!activityId) {
@@ -318,12 +307,12 @@ async function prepareGroupDynamicShare(groupId) {
   group.dailyCard = {
     ...(group.dailyCard || {}),
     dateKey: todayKey,
-    activityId
+    activityId,
+    memberCount
   };
   saveState(state);
 
-  // 调用微信官方 API，将当前页面转发升级为「可自动实时更新的动态消息卡片」
-  if (cloudMode && typeof wx.updateShareMenu === 'function') {
+  if (serverReady && typeof wx.updateShareMenu === 'function') {
     await new Promise(resolve => {
       wx.updateShareMenu({
         withShareTicket: true,
@@ -347,16 +336,14 @@ async function prepareGroupDynamicShare(groupId) {
     activityId,
     memberCount,
     roomLimit,
-    cloudMode
+    serverReady
   };
 }
 
-/**
- * 标记今日动态消息卡片已发送到微信群
- */
 function markDailyCardSent(groupId) {
   const state = loadState();
   const group = state.groups.find(g => g.id === groupId) || getBoundGroup(state);
+  if (!group) return null;
   const todayKey = dateUtil.getTodayKey();
   group.dailyCard = {
     ...(group.dailyCard || {}),
@@ -366,47 +353,53 @@ function markDailyCardSent(groupId) {
     lastSyncTime: dateUtil.getCurrentTimeStr()
   };
   saveState(state);
+  pushProfileToServer(state);
   return group;
 }
 
 /**
- * 打卡完成后：记录今日连续打卡日期 + 自动同步更新绑定微信群的动态消息卡片
+ * 正式打卡提交：
+ * - 写入个人总打卡日期
+ * - 上报 PostgreSQL（过微信内容安全检测 -> 同步至公开广场 + 可选绑定群动态卡片自动刷新）
  */
-async function completeCheckinAndAutoSync(record) {
+async function submitCheckin(record) {
   const state = loadState();
   const todayKey = dateUtil.getTodayKey();
+  const timeStr = record.time || dateUtil.getCurrentTimeStr();
+  const group = getBoundGroup(state);
+  const openid = (await api.ensureOpenid()) || `local_${state.user.name}`;
 
-  // 1. 记录今日连续打卡日期
-  if (!state.checkinDates.includes(todayKey)) {
+  const serverRes = await api.createCheckin({
+    openid,
+    dateKey: todayKey,
+    isPublic: state.publishToPublic !== false,
+    groupId: group && state.autoSyncGroupCard ? group.id : '',
+    groupName: group ? group.name : '',
+    activityId: group && group.dailyCard && group.dailyCard.dateKey === todayKey ? group.dailyCard.activityId : '',
+    roomLimit: (group && group.roomLimit) || 50,
+    autoSyncGroupCard: Boolean(group && state.autoSyncGroupCard),
+    record: {
+      userName: state.user.name,
+      avatarText: state.user.avatarText || pickAvatarChar(state.user.name),
+      categoryId: record.categoryId,
+      planName: record.planName,
+      actualText: record.actualText,
+      isCustom: Boolean(record.isCustom),
+      mood: record.mood || '状态爆棚',
+      time: timeStr
+    }
+  });
+
+  if (serverRes && Array.isArray(serverRes.checkinDates)) {
+    state.checkinDates = Array.from(new Set([...state.checkinDates, ...serverRes.checkinDates])).sort();
+  } else if (!state.checkinDates.includes(todayKey)) {
     state.checkinDates.push(todayKey);
   }
-  const streakStats = dateUtil.calculateStreakStats(state.checkinDates);
 
-  // 2. 同步写入绑定群的「群打卡圈」Feed
-  const group = getBoundGroup(state);
-  const timeStr = record.time || dateUtil.getCurrentTimeStr();
-  const feedItem = {
-    id: `f_${Date.now()}`,
-    userName: state.user.name,
-    avatarText: state.user.avatarText,
-    avatarColor: '#07C160',
-    categoryId: record.categoryId,
-    planName: record.planName,
-    actualText: record.actualText,
-    isCustom: Boolean(record.isCustom),
-    mood: record.mood || '状态爆棚',
-    streak: streakStats.currentStreak,
-    time: timeStr,
-    likes: 1,
-    liked: false
-  };
+  const totalStats = dateUtil.calculateTotalStats(state.checkinDates);
 
-  if (state.autoSyncGroupCard && group) {
-    group.feed.unshift(feedItem);
-  }
-
-  const memberCount = countGroupTodayMembers(group);
-  const roomLimit = (group && group.roomLimit) || 50;
+  let memberCount = Number((serverRes && serverRes.memberCount) || 0);
+  let roomLimit = Number((serverRes && serverRes.roomLimit) || (group && group.roomLimit) || 50);
   const cardActiveToday = Boolean(
     group &&
     group.dailyCard &&
@@ -414,79 +407,74 @@ async function completeCheckinAndAutoSync(record) {
     group.dailyCard.sentToday
   );
 
-  let cloudSynced = false;
-  const app = getApp();
-
-  // 3. 若云开发已配置且已启用自动同步：直接调用云函数更新微信群里的动态消息卡片（用户零额外操作）
-  if (state.autoSyncGroupCard && group && app && app.globalData && app.globalData.cloudReady) {
-    try {
-      const res = await wx.cloud.callFunction({
-        name: 'groupCard',
-        data: {
-          action: 'syncCheckin',
-          groupId: group.id,
-          groupName: group.name,
-          dateKey: todayKey,
-          activityId: group.dailyCard ? group.dailyCard.activityId : '',
-          memberCount,
-          roomLimit,
-          record: {
-            ...feedItem,
-            categoryName: getCategory(record.categoryId).name
-          }
-        }
-      });
-      if (res && res.result && res.result.ok) {
-        cloudSynced = Boolean(res.result.cardUpdated);
-        if (res.result.activityId) {
-          group.dailyCard.activityId = res.result.activityId;
-        }
-      }
-    } catch (err) {
-      console.warn('[律动打卡] 云端自动更新群动态卡片失败:', err);
-    }
-  }
-
-  if (group && group.dailyCard && cardActiveToday) {
-    group.dailyCard.lastSyncTime = timeStr;
+  if (group && state.autoSyncGroupCard) {
+    group.dailyCard = {
+      ...(group.dailyCard || {}),
+      dateKey: todayKey,
+      activityId: (serverRes && serverRes.activityId) || (group.dailyCard && group.dailyCard.activityId) || '',
+      memberCount,
+      lastSyncTime: timeStr
+    };
   }
 
   saveState(state);
+  pushProfileToServer(state);
 
   return {
     state,
-    streakStats,
+    totalStats,
     group,
     memberCount,
     roomLimit,
     cardActiveToday,
-    cloudSynced,
-    autoSyncEnabled: state.autoSyncGroupCard
+    cardUpdated: Boolean(serverRes && serverRes.cardUpdated),
+    publishedPublic: state.publishToPublic !== false
   };
 }
 
-/**
- * 创建新的打卡群（供不同跑团/运动搭子群绑定）
- */
-function createGroup(name, roomLimit) {
+async function createGroup(name, roomLimit) {
+  const trimmed = (name || '').trim();
+  if (!trimmed) throw new Error('请输入群名称');
+
   const state = loadState();
   const todayKey = dateUtil.getTodayKey();
   const newGroup = {
     id: `g_${Date.now()}`,
-    name: name.trim(),
-    roomLimit: Number(roomLimit) || 30,
-    avatars: ['🏃', '🔥', '💪', '🏅'],
+    name: trimmed,
+    roomLimit: Math.max(2, Number(roomLimit) || 30),
     dailyCard: {
       dateKey: todayKey,
       activityId: '',
       sentToday: false,
-      lastSyncTime: ''
-    },
-    feed: []
+      lastSyncTime: '',
+      memberCount: 0
+    }
   };
+
+  // 先预创建动态卡片（顺带过微信群名安全校验）
+  const openid = await api.ensureOpenid();
+  try {
+    const res = await api.prepareGroupCard({
+      openid,
+      groupId: newGroup.id,
+      groupName: newGroup.name,
+      dateKey: todayKey,
+      roomLimit: newGroup.roomLimit,
+      memberCount: 0
+    });
+    if (res && res.activityId) {
+      newGroup.dailyCard.activityId = res.activityId;
+    }
+  } catch (err) {
+    if (err.message && err.message.includes('敏感')) {
+      throw err;
+    }
+  }
+
   state.groups.unshift(newGroup);
   state.selectedGroupId = newGroup.id;
   saveState(state);
+  pushProfileToServer(state);
   return newGroup;
 }
 
@@ -494,11 +482,14 @@ module.exports = {
   ensureInitialized,
   loadState,
   saveState,
+  hydrateFromServer,
+  pushProfileToServer,
+  updateNickname,
+  importStarterPlans,
   getBoundGroup,
-  countGroupTodayMembers,
   bindIncomingGroupCard,
   prepareGroupDynamicShare,
   markDailyCardSent,
-  completeCheckinAndAutoSync,
+  submitCheckin,
   createGroup
 };

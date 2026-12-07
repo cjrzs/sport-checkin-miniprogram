@@ -1,3 +1,5 @@
 {
-  "navigationBarTitleText": "群打卡圈"
+  "navigationBarTitleText": "打卡圈",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "dark"
 }
