@@ -288,23 +288,23 @@
   gap: 12rpx;
 }
 
-.record-mood {
-  font-size: 22rpx;
-  color: #64748B;
+.record-mood-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 21rpx;
+  font-weight: 500;
+  color: #475569;
+  background: #F8FAFC;
+  border: 1rpx solid #E2E8F0;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
 }
 
 .record-meta-right {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 12rpx;
-}
-
-.group-synced-tag {
-  font-size: 20rpx;
-  color: #0284C7;
-  background: #F0F9FF;
-  padding: 4rpx 12rpx;
-  border-radius: 999rpx;
 }
 
 .record-likes {

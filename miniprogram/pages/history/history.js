@@ -3,7 +3,7 @@ const api = require('../../utils/api');
 const dateUtil = require('../../utils/date');
 const storage = require('../../utils/storage');
 const shareUtil = require('../../utils/share');
-const { CATEGORIES, getCategory } = require('../../utils/constants');
+const { CATEGORIES, getCategory, getMoodLabel } = require('../../utils/constants');
 
 const PAGE_SIZE = 20;
 
@@ -21,6 +21,7 @@ function decorateRecords(rawList, todayKey) {
       catName: cat.name,
       catEmoji: cat.emoji,
       catCls: cat.cls,
+      moodLabel: getMoodLabel(item.mood),
       displayDate: formatDisplayDate(item.dateKey, todayKey)
     };
   });

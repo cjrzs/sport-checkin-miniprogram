@@ -41,6 +41,13 @@ function getCategory(id) {
   return CATEGORIES.find(item => item.id === id) || CATEGORIES[0];
 }
 
+function getMoodLabel(mood) {
+  const val = String(mood || '').trim();
+  if (!val) return '';
+  const found = MOOD_OPTIONS.find(item => item.value === val || item.label === val);
+  return found ? found.label : val;
+}
+
 function formatCycleBadge(plan) {
   if (plan.cycleType === 'weekly') {
     if (!plan.days || plan.days.length === 0) return '每周自定义';
@@ -68,5 +75,6 @@ module.exports = {
   MOOD_OPTIONS,
   QUICK_NOTES,
   getCategory,
+  getMoodLabel,
   formatCycleBadge
 };
