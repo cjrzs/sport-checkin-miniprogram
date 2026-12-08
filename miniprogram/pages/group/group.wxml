@@ -8,7 +8,7 @@
       bindtap="switchMode"
       class="mode-tab {{activeMode === 'public' ? 'mode-tab-active' : ''}}"
     >
-      🌍 公开广场
+      🌍 打卡广场
     </view>
     <view
       data-mode="group"
@@ -151,7 +151,7 @@
       <view class="empty-emoji">👥</view>
       <view class="empty-title">还没有绑定微信打卡群</view>
       <view class="empty-desc">
-        不加群也能正常打卡并上公开广场。如果你和朋友有微信运动群，可以绑定一个群，每天发 1 次动态卡片，群友打卡自动刷新人数！
+        不加群也能正常打卡并上打卡广场。如果你和朋友有微信运动群，可以绑定一个群，每天发 1 次动态卡片，群友打卡自动刷新人数！
       </view>
       <view class="primary-btn bind-group-btn" bindtap="openCreateGroupModal">+ 绑定微信群</view>
     </view>

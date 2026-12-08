@@ -262,7 +262,7 @@
       <view class="sheet-header">
         <view>
           <view class="sheet-title">设置我的昵称</view>
-          <view class="sheet-subtitle">将显示在公开打卡圈与微信群打卡记录中</view>
+          <view class="sheet-subtitle">将显示在打卡广场与微信群打卡记录中</view>
         </view>
         <view class="close-btn" bindtap="closeNicknameModal">✕</view>
       </view>
@@ -377,7 +377,7 @@
 
       <view class="public-toggle-row">
         <view>
-          <view class="public-toggle-title">同步到「公开打卡圈」</view>
+          <view class="public-toggle-title">同步到「打卡广场」</view>
           <view class="public-toggle-sub">开启后大家都能在广场看到你的运动动态</view>
         </view>
         <switch checked="{{publishToPublic}}" color="#07C160" bindchange="onPublishPublicChange" />
@@ -410,7 +410,7 @@
       <!-- 同步反馈 -->
       <view class="sync-result-box {{successInfo.cardActiveToday ? 'sync-result-auto' : 'sync-result-info'}}">
         <view class="sync-result-title" wx:if="{{successInfo.publishedPublic}}">
-          ✅ 已同步到「公开打卡圈」
+          ✅ 已同步到「打卡广场」
         </view>
         <view class="sync-result-desc" wx:if="{{successInfo.hasGroup && successInfo.cardActiveToday}}">
           「{{successInfo.groupName}}」群动态卡片已自动刷新为 {{successInfo.memberCount}}/{{successInfo.roomLimit}} 人，无需重复转发！

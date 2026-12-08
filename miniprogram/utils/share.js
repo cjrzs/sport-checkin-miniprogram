@@ -155,7 +155,7 @@ function buildSharePayload({
   } else if (daysNum > 0) {
     title = `🏅 我已累计打卡 ${daysNum} 天，一起来律动打卡吧！`;
   } else {
-    title = '🏃 律动打卡公开广场：一起来坚持打卡吧！';
+    title = '🏃 律动打卡广场：一起来坚持打卡吧！';
   }
 
   const params = [];
