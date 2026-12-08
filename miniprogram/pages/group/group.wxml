@@ -19,6 +19,28 @@
     </view>
   </view>
 
+  <!-- ================= 好友分享进来的打卡内容高亮卡 ================= -->
+  <view wx:if="{{sharedCard}}" class="card shared-checkin-card">
+    <view class="shared-card-head">
+      <view class="shared-card-user">
+        <text class="shared-card-title">📣 {{sharedCard.userName}} 分享了打卡</text>
+        <text wx:if="{{sharedCard.totalDays > 0}}" class="total-pill">🏅 累计 {{sharedCard.totalDays}} 天</text>
+      </view>
+      <view class="shared-card-close" bindtap="dismissSharedCard">✕</view>
+    </view>
+    <view class="shared-card-body">
+      <view class="shared-card-plan-row">
+        <text class="cat-badge {{sharedCard.catCls}}">{{sharedCard.catEmoji}} {{sharedCard.catName}}</text>
+        <text class="shared-card-plan">{{sharedCard.planName}}</text>
+      </view>
+      <view class="shared-card-text">{{sharedCard.actualText}}</view>
+    </view>
+    <view class="shared-card-foot">
+      <text class="shared-card-meta">{{sharedCard.dateKey}}{{sharedCard.mood ? ' · ' + sharedCard.mood : ''}}</text>
+      <text class="shared-card-cta" bindtap="goTodayTab">我也去打卡 →</text>
+    </view>
+  </view>
+
   <!-- ================================================================ -->
   <!-- 模式 A：公开打卡广场（无需加群，所有用户实时可见） -->
   <!-- ================================================================ -->
@@ -34,7 +56,7 @@
       <view class="go-checkin-btn" bindtap="goTodayTab">去打卡</view>
     </view>
 
-    <!-- 8 大运动分类筛选 -->
+    <!-- 10 大训练分类筛选 -->
     <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
       <view class="filter-row">
         <view
@@ -95,14 +117,25 @@
 
         <view class="feed-bottom-row">
           <text class="feed-mood">状态：{{item.mood}}</text>
-          <view
-            data-id="{{item.id}}"
-            data-source="public"
-            bindtap="toggleLike"
-            class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
-          >
-            <text>{{item.liked ? '👍' : '👍🏻'}}</text>
-            <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+          <view class="feed-bottom-actions">
+            <button
+              open-type="share"
+              data-share-type="feed"
+              data-source="public"
+              data-id="{{item.id}}"
+              class="feed-share-btn"
+            >
+              分享
+            </button>
+            <view
+              data-id="{{item.id}}"
+              data-source="public"
+              bindtap="toggleLike"
+              class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
+            >
+              <text>{{item.liked ? '👍' : '👍🏻'}}</text>
+              <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+            </view>
           </view>
         </view>
       </view>
@@ -203,14 +236,25 @@
 
           <view class="feed-bottom-row">
             <text class="feed-mood">状态：{{item.mood}}</text>
-            <view
-              data-id="{{item.id}}"
-              data-source="group"
-              bindtap="toggleLike"
-              class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
-            >
-              <text>{{item.liked ? '👍' : '👍🏻'}}</text>
-              <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+            <view class="feed-bottom-actions">
+              <button
+                open-type="share"
+                data-share-type="feed"
+                data-source="group"
+                data-id="{{item.id}}"
+                class="feed-share-btn"
+              >
+                分享
+              </button>
+              <view
+                data-id="{{item.id}}"
+                data-source="group"
+                bindtap="toggleLike"
+                class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
+              >
+                <text>{{item.liked ? '👍' : '👍🏻'}}</text>
+                <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+              </view>
             </view>
           </view>
         </view>

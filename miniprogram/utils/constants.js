@@ -8,7 +8,9 @@ const CATEGORIES = [
   { id: 'cycle', name: '骑行', emoji: '🚴', cls: 'cat-cycle', accent: '#06B6D4' },
   { id: 'swim', name: '游泳', emoji: '🏊', cls: 'cat-swim', accent: '#0EA5E9' },
   { id: 'yoga', name: '瑜伽普拉提', emoji: '🧘', cls: 'cat-yoga', accent: '#A855F7' },
-  { id: 'hiit', name: '燃脂有氧', emoji: '🔥', cls: 'cat-hiit', accent: '#F43F5E' }
+  { id: 'hiit', name: '燃脂有氧', emoji: '🔥', cls: 'cat-hiit', accent: '#F43F5E' },
+  { id: 'free', name: '自由', emoji: '✨', cls: 'cat-free', accent: '#14B8A6' },
+  { id: 'study', name: '学习', emoji: '📚', cls: 'cat-study', accent: '#2563EB' }
 ];
 
 const WEEKDAYS = [

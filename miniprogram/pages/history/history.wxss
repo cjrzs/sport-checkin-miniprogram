@@ -313,6 +313,15 @@
   color: #475569;
 }
 
+.record-share-btn {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: rgba(7, 193, 96, 0.12);
+  color: #07C160;
+  font-size: 21rpx;
+  font-weight: 600;
+}
+
 .list-footer {
   text-align: center;
   padding: 22rpx 0 12rpx;

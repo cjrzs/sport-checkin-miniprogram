@@ -4,13 +4,13 @@
   <!-- 顶部新建计划入口 -->
   <view class="card header-card">
     <view>
-      <view class="header-title">自定义运动计划</view>
-      <view class="header-sub">支持 8 大运动分类 · 按周/按月循环安排</view>
+      <view class="header-title">自定义打卡计划</view>
+      <view class="header-sub">支持 10 大训练分类 · 按周/按月循环安排</view>
     </view>
     <view class="create-btn" bindtap="openCreateModal">+ 新建计划</view>
   </view>
 
-  <!-- 8 大运动分类筛选条 -->
+  <!-- 10 大训练分类筛选条 -->
   <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
     <view class="filter-row">
       <view
@@ -98,7 +98,7 @@
       </view>
 
       <view class="form-block">
-        <view class="form-label">1. 选择运动大类</view>
+        <view class="form-label">1. 选择训练类型</view>
         <view class="cat-grid">
           <view
             wx:for="{{categories}}"

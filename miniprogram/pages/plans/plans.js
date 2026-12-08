@@ -248,11 +248,15 @@ Page({
       ? form.selectedDays.includes(now.getDay())
       : form.selectedDates.includes(now.getDate());
 
+    const defaultTarget = cat.id === 'study'
+      ? '坚持完成今日学习任务'
+      : (cat.id === 'free' ? '坚持完成今日自由计划' : `坚持完成今日${cat.name}训练`);
+
     const newPlan = {
       id: `p_${Date.now()}`,
       categoryId: form.categoryId,
       name,
-      target: target || `坚持完成今日${cat.name}训练`,
+      target: target || defaultTarget,
       cycleType: form.cycleType,
       days: [...form.selectedDays],
       dates: [...form.selectedDates],

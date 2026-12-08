@@ -72,6 +72,7 @@
     </view>
     <button
       open-type="share"
+      data-share-type="latest"
       class="sync-share-btn {{boundGroup.sentToday ? 'sync-share-btn-subtle' : ''}}"
     >
       {{boundGroup.sentToday ? '重发' : '发群卡'}}
@@ -145,13 +146,13 @@
         <view class="done-footer">
           <text class="edit-link" data-id="{{item.id}}" bindtap="openCustomLogModal">修改实况</text>
           <button
-            wx:if="{{boundGroup}}"
             open-type="share"
+            data-share-type="plan"
+            data-id="{{item.id}}"
             class="mini-share-btn"
           >
-            发群卡
+            {{boundGroup ? '发群卡' : '分享打卡'}}
           </button>
-          <text wx:else class="edit-link-green" bindtap="goGroupTab">去打卡圈看看 →</text>
         </view>
       </view>
     </view>
@@ -166,13 +167,13 @@
           <view class="extra-icon {{item.catCls}}">{{item.catEmoji}}</view>
           <view>
             <view class="extra-name-row">
-              <text class="extra-name">{{item.catName}} · 加练</text>
-              <text class="tag tag-purple">加练</text>
+              <text class="extra-name">{{item.displayName}}</text>
+              <text class="tag tag-purple">{{item.categoryId === 'study' || item.categoryId === 'free' ? '打卡' : '加练'}}</text>
             </view>
             <view class="extra-sub">{{item.time}} · {{item.duration}} · {{item.mood}}</view>
           </view>
         </view>
-        <button wx:if="{{boundGroup}}" open-type="share" class="mini-share-btn">发群卡</button>
+        <button open-type="share" data-share-type="extra" data-id="{{item.id}}" class="mini-share-btn">{{boundGroup ? '发群卡' : '分享打卡'}}</button>
       </view>
       <view class="extra-note">{{item.actualText}}</view>
     </view>
@@ -181,7 +182,7 @@
   <!-- 底部临时加练入口 -->
   <view class="add-extra-btn" bindtap="openExtraWorkoutModal">
     <text class="add-extra-plus">+</text>
-    <text>临时加练打卡（任选 8 大分类）</text>
+    <text>临时加练打卡（任选 10 大分类）</text>
   </view>
 
   <!-- ================= 弹窗 1：完整打卡日历（支持点击日期查看当日明细） ================= -->
@@ -289,14 +290,14 @@
       <view class="sheet-handle"></view>
       <view class="sheet-header">
         <view>
-          <view class="sheet-title">{{logMode === 'custom' ? '记录今日运动实况' : '临时加练打卡'}}</view>
-          <view class="sheet-subtitle">{{logMode === 'custom' ? '计划有变动也没关系，如实记录今天运动' : '任选 8 大分类随时打卡'}}</view>
+          <view class="sheet-title">{{logMode === 'custom' ? '记录今日打卡实况' : '临时加练打卡'}}</view>
+          <view class="sheet-subtitle">{{logMode === 'custom' ? '计划有变动也没关系，如实记录今天打卡' : '任选 10 大分类随时打卡'}}</view>
         </view>
         <view class="close-btn" bindtap="closeLogModal">✕</view>
       </view>
 
       <view wx:if="{{logMode === 'extra'}}" class="form-block">
-        <view class="form-label">选择运动分类</view>
+        <view class="form-label">选择训练类型</view>
         <view class="cat-grid">
           <view
             wx:for="{{categories}}"
@@ -397,6 +398,15 @@
         <view class="success-sub">总打卡已累计 <text class="success-days">{{successInfo.totalDays}}</text> 天</view>
       </view>
 
+      <!-- 本次打卡内容摘要 -->
+      <view wx:if="{{successInfo.record}}" class="success-record-box">
+        <view class="success-record-top">
+          <text class="success-record-badge {{successInfo.record.catCls}}">{{successInfo.record.catEmoji}} {{successInfo.record.catName}}</text>
+          <text class="success-record-plan">{{successInfo.record.planName}}</text>
+        </view>
+        <view class="success-record-text">{{successInfo.record.actualText}}</view>
+      </view>
+
       <!-- 同步反馈 -->
       <view class="sync-result-box {{successInfo.cardActiveToday ? 'sync-result-auto' : 'sync-result-info'}}">
         <view class="sync-result-title" wx:if="{{successInfo.publishedPublic}}">
@@ -409,21 +419,23 @@
           你已绑定「{{successInfo.groupName}}」，点下方「发群卡」发一次到群，今天群友打卡都会自动更新卡片。
         </view>
         <view class="sync-result-desc" wx:else>
-          无需加群也能在打卡圈看到大家！如需联动微信群动态卡片，可随时在「打卡圈 → 群打卡圈」绑定。
+          无需加群也能在打卡圈看到大家！点下方「分享本次打卡」可将本次打卡内容直接发给好友。
         </view>
       </view>
 
       <view class="success-actions">
-        <button
-          wx:if="{{successInfo.hasGroup && !successInfo.cardActiveToday}}"
-          open-type="share"
-          class="primary-btn"
-        >
-          发群卡
-        </button>
-        <view wx:else class="primary-btn" bindtap="closeSuccessModal">完成</view>
-
-        <view class="secondary-btn" bindtap="copyRelayText">复制打卡文案</view>
+        <block wx:if="{{successInfo.hasGroup && !successInfo.cardActiveToday}}">
+          <button open-type="share" data-share-type="success" class="primary-btn">发群卡</button>
+          <view class="secondary-btn" bindtap="closeSuccessModal">完成</view>
+        </block>
+        <block wx:elif="{{!successInfo.hasGroup}}">
+          <button open-type="share" data-share-type="success" class="primary-btn">分享本次打卡</button>
+          <view class="secondary-btn" bindtap="closeSuccessModal">完成</view>
+        </block>
+        <block wx:else>
+          <view class="primary-btn" bindtap="closeSuccessModal">完成</view>
+          <button open-type="share" data-share-type="success" class="secondary-btn">分享本次打卡</button>
+        </block>
       </view>
     </view>
   </view>

@@ -32,7 +32,7 @@
     <view class="date-filter-clear" bindtap="clearDateFilter">查看全部日期</view>
   </view>
 
-  <!-- ================= 8 大运动分类筛选 ================= -->
+  <!-- ================= 10 大训练分类筛选 ================= -->
   <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
     <view class="filter-row">
       <view
@@ -97,6 +97,7 @@
         <view class="record-meta-right">
           <text wx:if="{{item.groupId}}" class="group-synced-tag">已同步群圈</text>
           <text class="record-likes">👍 {{item.likes}}</text>
+          <button open-type="share" data-id="{{item.id}}" class="record-share-btn">分享</button>
         </view>
       </view>
     </view>

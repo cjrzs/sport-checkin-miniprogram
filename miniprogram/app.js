@@ -1,6 +1,7 @@
 // miniprogram/app.js
 const api = require('./utils/api');
 const storage = require('./utils/storage');
+const shareUtil = require('./utils/share');
 
 App({
   globalData: {
@@ -8,7 +9,8 @@ App({
     apiBaseUrl: api.PROD_API_BASE_URL,
     incomingGroupId: '',
     incomingActivityId: '',
-    incomingShareTicket: ''
+    incomingShareTicket: '',
+    incomingShareCard: null
   },
 
   onLaunch(options) {
@@ -46,10 +48,15 @@ App({
 
       storage.bindIncomingGroupCard({
         groupId: query.groupId,
-        groupName: query.groupName ? decodeURIComponent(query.groupName) : '',
+        groupName: query.groupName ? shareUtil.safeDecode(query.groupName) : '',
         activityId: query.activityId || '',
         roomLimit: Number(query.roomLimit) || 50
       });
+    }
+
+    const incomingCard = shareUtil.parseIncomingShareCard(query);
+    if (incomingCard) {
+      this.globalData.incomingShareCard = incomingCard;
     }
   }
 });

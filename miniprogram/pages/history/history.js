@@ -2,6 +2,7 @@
 const api = require('../../utils/api');
 const dateUtil = require('../../utils/date');
 const storage = require('../../utils/storage');
+const shareUtil = require('../../utils/share');
 const { CATEGORIES, getCategory } = require('../../utils/constants');
 
 const PAGE_SIZE = 20;
@@ -139,5 +140,37 @@ Page({
     }
 
     this.setData({ loading: false, loadingMore: false });
+  },
+
+  onShareAppMessage(res) {
+    const state = storage.loadState();
+    const todayKey = dateUtil.getTodayKey();
+    const ds = (res && res.from === 'button' && res.target && res.target.dataset) || {};
+    let matched = null;
+
+    if (ds.id) {
+      matched = (this.data.records || []).find(item => String(item.id) === String(ds.id)) || null;
+    }
+    if (!matched && this.data.records && this.data.records.length > 0) {
+      matched = this.data.records[0];
+    }
+
+    const record = matched
+      ? {
+          categoryId: matched.categoryId,
+          planName: matched.planName,
+          actualText: matched.actualText,
+          mood: matched.mood
+        }
+      : shareUtil.extractLatestTodayCheckin(state);
+
+    return shareUtil.buildSharePayload({
+      record,
+      totalDays: (this.data.summary && this.data.summary.totalDays) || dateUtil.calculateTotalStats(state.checkinDates).totalDays,
+      userName: (state.user && state.user.name) || '',
+      dateKey: (matched && matched.dateKey) || todayKey,
+      todayKey,
+      isPublicMode: true
+    });
   }
 });

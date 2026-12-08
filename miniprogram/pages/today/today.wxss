@@ -1101,6 +1101,43 @@
   font-size: 32rpx;
 }
 
+.success-record-box {
+  padding: 20rpx 22rpx;
+  border-radius: 22rpx;
+  background: #F8FAFC;
+  border: 1rpx solid #E2E8F0;
+  margin-bottom: 20rpx;
+}
+
+.success-record-top {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+  margin-bottom: 10rpx;
+}
+
+.success-record-badge {
+  font-size: 20rpx;
+  font-weight: 600;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  flex-shrink: 0;
+}
+
+.success-record-plan {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.success-record-text {
+  font-size: 24rpx;
+  color: #334155;
+  line-height: 1.55;
+  word-break: break-all;
+}
+
 .sync-result-box {
   padding: 22rpx;
   border-radius: 24rpx;

@@ -49,6 +49,8 @@ button::after {
 .cat-swim { background-color: #F0F9FF; color: #0284C7; }
 .cat-yoga { background-color: #FAF5FF; color: #9333EA; }
 .cat-hiit { background-color: #FFF1F2; color: #E11D48; }
+.cat-free { background-color: #F0FDFA; color: #0D9488; }
+.cat-study { background-color: #EFF6FF; color: #2563EB; }
 
 /* 弹窗蒙层与底部抽屉 */
 .modal-mask {

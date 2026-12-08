@@ -2,6 +2,7 @@
 const storage = require('../../utils/storage');
 const api = require('../../utils/api');
 const dateUtil = require('../../utils/date');
+const shareUtil = require('../../utils/share');
 const { CATEGORIES, getCategory } = require('../../utils/constants');
 
 const AVATAR_COLORS = ['#07C160', '#F59E0B', '#0EA5E9', '#6366F1', '#EC4899', '#14B8A6', '#F97316'];
@@ -50,6 +51,7 @@ Page({
     autoSyncGroupCard: true,
     groupFeed: [],
     sharePayload: null,
+    sharedCard: null,
 
     // 新建群弹窗
     showCreateGroupModal: false,
@@ -60,19 +62,37 @@ Page({
   onLoad(options) {
     if (options && options.groupId) {
       storage.bindIncomingGroupCard({
-        groupId: decodeURIComponent(options.groupId),
-        groupName: options.groupName ? decodeURIComponent(options.groupName) : '',
-        activityId: options.activityId ? decodeURIComponent(options.activityId) : '',
+        groupId: shareUtil.safeDecode(options.groupId),
+        groupName: options.groupName ? shareUtil.safeDecode(options.groupName) : '',
+        activityId: options.activityId ? shareUtil.safeDecode(options.activityId) : '',
         roomLimit: Number(options.roomLimit) || 50
       });
       this.setData({ activeMode: 'group' });
     } else if (options && options.tab === 'group') {
       this.setData({ activeMode: 'group' });
     }
+
+    const incomingCard = shareUtil.parseIncomingShareCard(options);
+    if (incomingCard) {
+      this.setData({ sharedCard: incomingCard });
+      const app = typeof getApp === 'function' ? getApp() : null;
+      if (app && app.globalData) {
+        app.globalData.incomingShareCard = null;
+      }
+    }
   },
 
   onShow() {
+    const app = typeof getApp === 'function' ? getApp() : null;
+    if (app && app.globalData && app.globalData.incomingShareCard) {
+      this.setData({ sharedCard: app.globalData.incomingShareCard });
+      app.globalData.incomingShareCard = null;
+    }
     this.refreshAll();
+  },
+
+  dismissSharedCard() {
+    this.setData({ sharedCard: null });
   },
 
   async onPullDownRefresh() {
@@ -276,28 +296,78 @@ Page({
     }
   },
 
-  onShareAppMessage() {
+  onShareAppMessage(res) {
+    const state = storage.loadState();
+    const todayKey = dateUtil.getTodayKey();
+    const totalStats = dateUtil.calculateTotalStats(state.checkinDates);
     const payload = this.data.sharePayload;
     const group = (payload && payload.group) || this.data.currentGroup;
+    const isPublicMode = !group || this.data.activeMode === 'public';
 
-    if (!group || this.data.activeMode === 'public') {
-      return {
-        title: '🏃 律动打卡公开广场：一起来坚持运动吧！',
-        path: '/pages/group/group'
-      };
+    const ds = (res && res.from === 'button' && res.target && res.target.dataset) || {};
+    let shareRecord = null;
+    let shareUserName = (state.user && state.user.name) || '';
+    let shareTotalDays = totalStats.totalDays;
+    let shareDateKey = todayKey;
+
+    if (ds.shareType === 'feed' && ds.id) {
+      const list = ds.source === 'group' ? this.data.groupFeed : this.data.publicFeed;
+      const matched = (list || []).find(item => String(item.id) === String(ds.id));
+      if (matched) {
+        shareRecord = {
+          categoryId: matched.categoryId,
+          planName: matched.planName,
+          actualText: matched.actualText,
+          mood: matched.mood
+        };
+        shareUserName = matched.userName || shareUserName;
+        shareTotalDays = Number(matched.totalDays || shareTotalDays);
+        shareDateKey = matched.dateKey || todayKey;
+      }
     }
 
-    const activityId = (payload && payload.activityId) || group.activityId || '';
-    const roomLimit = group.roomLimit || 50;
+    if (!shareRecord) {
+      shareRecord = shareUtil.extractLatestTodayCheckin(state);
+    }
 
-    storage.markDailyCardSent(group.id);
-    setTimeout(() => {
-      this.loadGroupView();
-    }, 500);
+    if (!shareRecord) {
+      const openid = api.getCachedOpenid();
+      const feedCandidates = isPublicMode ? this.data.publicFeed : this.data.groupFeed;
+      const myTodayItem = (feedCandidates || []).find(
+        item => item && item.dateKey === todayKey && openid && item.openid === openid
+      );
+      if (myTodayItem) {
+        shareRecord = {
+          categoryId: myTodayItem.categoryId,
+          planName: myTodayItem.planName,
+          actualText: myTodayItem.actualText,
+          mood: myTodayItem.mood
+        };
+      }
+    }
 
-    return {
-      title: `🔥 「${group.name}」今日运动打卡接龙`,
-      path: `/pages/group/group?tab=group&groupId=${encodeURIComponent(group.id)}&groupName=${encodeURIComponent(group.name)}&activityId=${encodeURIComponent(activityId)}&roomLimit=${roomLimit}`
-    };
+    const activityId = (!isPublicMode && group)
+      ? ((payload && payload.activityId) || group.activityId || '')
+      : '';
+    const roomLimit = (!isPublicMode && group) ? (group.roomLimit || 50) : 50;
+
+    if (!isPublicMode && group) {
+      storage.markDailyCardSent(group.id);
+      setTimeout(() => {
+        this.loadGroupView();
+      }, 500);
+    }
+
+    return shareUtil.buildSharePayload({
+      record: shareRecord,
+      totalDays: shareTotalDays,
+      userName: shareUserName,
+      group,
+      activityId,
+      roomLimit,
+      dateKey: shareDateKey,
+      todayKey,
+      isPublicMode
+    });
   }
 });
