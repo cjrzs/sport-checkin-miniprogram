@@ -1,5 +1,48 @@
 /* miniprogram/pages/today/today.wxss */
 
+/* ================= 仅微信开发者工具可见的环境提示条 ================= */
+.dev-env-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 14rpx 22rpx;
+  border-radius: 20rpx;
+  margin-bottom: 18rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.dev-env-bar-local {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 2rpx solid #BFDBFE;
+}
+
+.dev-env-bar-ro {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 2rpx solid #FDE68A;
+}
+
+.dev-env-bar-warn {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 2rpx solid #FECACA;
+}
+
+.dev-env-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-env-action {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 /* ================= 精简顶部主卡（短版本） ================= */
 .summary-card {
   position: relative;

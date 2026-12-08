@@ -1,6 +1,18 @@
 <!-- miniprogram/pages/today/today.wxml -->
 <view class="page-container">
 
+  <!-- ================= 仅微信开发者工具可见：环境隔离与生产写保护提示条 ================= -->
+  <view
+    wx:if="{{devEnv}}"
+    class="dev-env-bar {{devEnv.isProd ? (devEnv.writeBlocked ? 'dev-env-bar-ro' : 'dev-env-bar-warn') : 'dev-env-bar-local'}}"
+    bindtap="switchDevEnv"
+  >
+    <text class="dev-env-text" wx:if="{{!devEnv.isProd}}">🧪 开发者工具 · 本地后端 ({{devEnv.apiBaseUrl}})</text>
+    <text class="dev-env-text" wx:elif="{{devEnv.writeBlocked}}">🛡️ 开发者工具 · 线上只读保护（已拦截写入）</text>
+    <text class="dev-env-text" wx:else>⚠️ 开发者工具 · 线上可写模式（慎用）</text>
+    <text class="dev-env-action">切换 ›</text>
+  </view>
+
   <!-- ================= 顶部精简主卡：日期 + 总打卡数 + 今日待打卡 + 完整日历 ================= -->
   <view class="summary-card">
     <view class="card-glow"></view>

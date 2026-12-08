@@ -53,7 +53,10 @@ Page({
     // 打卡成功弹窗
     showSuccessModal: false,
     successInfo: null,
-    sharePayload: null
+    sharePayload: null,
+
+    // 仅在微信开发者工具中展示的环境提示条（真机不展示）
+    devEnv: null
   },
 
   onLoad() {
@@ -114,6 +117,9 @@ Page({
     const calYear = this.data.calYear || now.getFullYear();
     const calMonth = this.data.calMonth || (now.getMonth() + 1);
 
+    const env = api.getEnvSummary();
+    const devEnv = env.isDevtools ? env : null;
+
     this.setData({
       todayShortLabel: dateUtil.getTodayShortLabel(),
       user: state.user,
@@ -126,7 +132,8 @@ Page({
       extraCheckins,
       calYear,
       calMonth,
-      calendarData: dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates)
+      calendarData: dateUtil.buildMonthCalendar(calYear, calMonth, state.checkinDates),
+      devEnv
     });
 
     if (boundGroup) {
@@ -138,6 +145,27 @@ Page({
   },
 
   noop() {},
+
+  switchDevEnv() {
+    if (!api.isDevtools()) return;
+    wx.showActionSheet({
+      itemList: [
+        '本地后端（127.0.0.1:8010，推荐调试）',
+        '线上只读模式（看线上数据，拦截写入）'
+      ],
+      success: res => {
+        const target = res.tapIndex === 0 ? api.LOCAL_API_BASE_URL : api.PROD_API_BASE_URL;
+        api.setApiBaseUrl(target);
+        wx.showToast({
+          title: res.tapIndex === 0 ? '已切至本地后端' : '已切至线上只读模式',
+          icon: 'none'
+        });
+        storage.hydrateFromServer({ force: true }).then(() => {
+          this.refreshPage();
+        });
+      }
+    });
+  },
 
   goPlansTab() {
     wx.switchTab({ url: '/pages/plans/plans' });

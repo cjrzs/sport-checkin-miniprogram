@@ -1,10 +1,11 @@
 // miniprogram/app.js
+const api = require('./utils/api');
 const storage = require('./utils/storage');
 
 App({
   globalData: {
-    // 已部署至你的服务器 (43.129.232.134) 并启用 HTTPS
-    apiBaseUrl: 'https://sport.whisperer.top',
+    // 线上真机默认连接生产服务器；微信开发者工具默认切至本地 127.0.0.1:8010 防污染生产库
+    apiBaseUrl: api.PROD_API_BASE_URL,
     incomingGroupId: '',
     incomingActivityId: '',
     incomingShareTicket: ''
@@ -12,9 +13,13 @@ App({
 
   onLaunch(options) {
     storage.ensureInitialized();
-    const configured = wx.getStorageSync('sport.apiBaseUrl');
-    if (configured) {
-      this.globalData.apiBaseUrl = configured;
+    const env = api.getEnvSummary();
+    this.globalData.apiBaseUrl = env.apiBaseUrl;
+    if (env.isDevtools) {
+      console.info(
+        `[律动打卡] 开发者工具环境 -> ${env.apiBaseUrl}` +
+        (env.writeBlocked ? '（生产只读保护已开启，写操作已拦截）' : '')
+      );
     }
     storage.hydrateFromServer();
     this.handleGroupEntry(options);

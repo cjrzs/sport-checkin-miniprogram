@@ -3,25 +3,106 @@
 
 const OPENID_KEY = 'sport.openid';
 const API_BASE_KEY = 'sport.apiBaseUrl';
+const ALLOW_DEVTOOLS_PROD_WRITE_KEY = 'sport.allowDevtoolsProdWrite';
+const PROD_API_BASE_URL = 'https://sport.whisperer.top';
+const LOCAL_API_BASE_URL = 'http://127.0.0.1:8010';
+const DEVTOOLS_BLOCKED_WRITE_PATHS = new Set([
+  '/api/user/profile',
+  '/api/checkins',
+  '/api/checkins/like',
+  '/api/group-card/prepare'
+]);
 let inflightLoginPromise = null;
 
-function getApiBaseUrl() {
-  const app = getApp();
-  const stored = wx.getStorageSync(API_BASE_KEY);
-  if (stored) return stored.replace(/\/$/, '');
-  if (app && app.globalData && app.globalData.apiBaseUrl) {
-    return app.globalData.apiBaseUrl.replace(/\/$/, '');
+function isDevtools() {
+  try {
+    if (typeof wx.getDeviceInfo === 'function') {
+      const info = wx.getDeviceInfo();
+      if (info && info.platform) return info.platform === 'devtools';
+    }
+    if (typeof wx.getSystemInfoSync === 'function') {
+      const info = wx.getSystemInfoSync();
+      return Boolean(info && info.platform === 'devtools');
+    }
+  } catch (err) {
+    // ignore
   }
-  return 'https://sport.whisperer.top';
+  return false;
+}
+
+function isProductionUrl(url) {
+  const normalized = String(url || '').trim().toLowerCase().replace(/\/$/, '');
+  return normalized === PROD_API_BASE_URL || normalized.includes('sport.whisperer.top');
+}
+
+function getApiBaseUrl() {
+  const stored = wx.getStorageSync(API_BASE_KEY);
+  if (stored) return String(stored).trim().replace(/\/$/, '');
+
+  // 开发者工具默认连接本地后端，防止调试时误写入线上生产数据库
+  if (isDevtools()) {
+    return LOCAL_API_BASE_URL;
+  }
+
+  const app = typeof getApp === 'function' ? getApp() : null;
+  if (app && app.globalData && app.globalData.apiBaseUrl) {
+    return String(app.globalData.apiBaseUrl).trim().replace(/\/$/, '');
+  }
+  return PROD_API_BASE_URL;
+}
+
+function setApiBaseUrl(url, options) {
+  const normalized = String(url || '').trim().replace(/\/$/, '');
+  if (normalized) {
+    wx.setStorageSync(API_BASE_KEY, normalized);
+  } else {
+    wx.removeStorageSync(API_BASE_KEY);
+  }
+  if (!options || !options.preserveProdWriteFlag) {
+    wx.removeStorageSync(ALLOW_DEVTOOLS_PROD_WRITE_KEY);
+  }
+  inflightLoginPromise = null;
+  const app = typeof getApp === 'function' ? getApp() : null;
+  if (app && app.globalData) {
+    app.globalData.apiBaseUrl = getApiBaseUrl();
+  }
+  return getApiBaseUrl();
+}
+
+function isDevtoolsProdWriteBlocked() {
+  if (!isDevtools()) return false;
+  if (!isProductionUrl(getApiBaseUrl())) return false;
+  return wx.getStorageSync(ALLOW_DEVTOOLS_PROD_WRITE_KEY) !== true;
+}
+
+function getEnvSummary() {
+  const devtools = isDevtools();
+  const apiBaseUrl = getApiBaseUrl();
+  const isProd = isProductionUrl(apiBaseUrl);
+  return {
+    isDevtools: devtools,
+    apiBaseUrl,
+    isProd,
+    writeBlocked: isDevtoolsProdWriteBlocked()
+  };
 }
 
 function request(path, options) {
   const cfg = options || {};
+  const method = String(cfg.method || 'GET').toUpperCase();
+  const cleanPath = String(path || '').split('?')[0];
+
+  if (isDevtoolsProdWriteBlocked() && method !== 'GET' && DEVTOOLS_BLOCKED_WRITE_PATHS.has(cleanPath)) {
+    const err = new Error('开发者工具已开启生产只读保护，已拦截写入线上数据');
+    err.code = 'DEVTOOLS_PROD_WRITE_BLOCKED';
+    return Promise.reject(err);
+  }
+
   const url = `${getApiBaseUrl()}${path}`;
   return new Promise((resolve, reject) => {
     wx.request({
       url,
-      method: cfg.method || 'GET',
+      method,
       data: cfg.data || {},
       timeout: cfg.timeout || 10000,
       header: {
@@ -156,7 +237,14 @@ function fetchMyCheckins({ openid = '', categoryId = 'all', dateKey = '', limit 
 }
 
 module.exports = {
+  PROD_API_BASE_URL,
+  LOCAL_API_BASE_URL,
+  isDevtools,
+  isProductionUrl,
+  isDevtoolsProdWriteBlocked,
+  getEnvSummary,
   getApiBaseUrl,
+  setApiBaseUrl,
   getCachedOpenid,
   loginAndHydrate,
   ensureOpenid,

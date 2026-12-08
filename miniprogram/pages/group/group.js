@@ -226,7 +226,10 @@ Page({
         this.setData({ [key]: updated });
       }
     } catch (err) {
-      wx.showToast({ title: '点赞失败', icon: 'none' });
+      wx.showToast({
+        title: (err && err.code === 'DEVTOOLS_PROD_WRITE_BLOCKED') ? err.message : '点赞失败',
+        icon: 'none'
+      });
     }
   },
 

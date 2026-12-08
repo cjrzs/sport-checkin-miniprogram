@@ -226,7 +226,7 @@ function hydrateFromServer(options) {
       saveState(state);
       lastHydrateAt = Date.now();
 
-      if (shouldPushLocal) {
+      if (shouldPushLocal && !api.isDevtoolsProdWriteBlocked()) {
         flushPendingProfileSync();
       }
       return state;
@@ -258,6 +258,9 @@ function afterHydrateIfPending(callback) {
 }
 
 function _scheduleProfilePush() {
+  if (api.isDevtoolsProdWriteBlocked()) {
+    return Promise.resolve();
+  }
   if (pushInFlight) {
     pushRequestedAgain = true;
     return pushInFlight;
