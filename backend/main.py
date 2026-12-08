@@ -1,9 +1,11 @@
 # backend/main.py
 import json
+import secrets
+import time
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -12,7 +14,7 @@ from backend.checkin_queries import (
     format_checkin_row,
     slice_my_checkins_page,
 )
-from backend.config import CORS_ALLOW_ORIGINS
+from backend.config import CORS_ALLOW_ORIGINS, is_admin_openid
 from backend.daily_state import (
     format_date_key,
     get_beijing_today,
@@ -20,7 +22,20 @@ from backend.daily_state import (
     normalize_plans_for_date,
 )
 from backend.db import get_conn, init_db
+from backend.official_group import (
+    DEFAULT_NOTICE,
+    DEFAULT_SUBTITLE,
+    DEFAULT_TITLE,
+    decode_and_validate_qr_base64,
+    format_official_group_response,
+)
 from backend.profile_sync import normalize_timestamp_ms, resolve_profile_update
+from backend.team_logic import (
+    build_member_progress,
+    compute_end_date,
+    compute_team_summary,
+    validate_team_id,
+)
 from backend.text_utils import (
     extract_avatar_symbol,
     resolve_avatar_text,
@@ -71,6 +86,8 @@ _checkin_rate_limiter = SlidingWindowRateLimiter()
 _profile_rate_limiter = SlidingWindowRateLimiter()
 _prepare_card_rate_limiter = SlidingWindowRateLimiter()
 _like_rate_limiter = SlidingWindowRateLimiter()
+_team_rate_limiter = SlidingWindowRateLimiter()
+_official_group_rate_limiter = SlidingWindowRateLimiter()
 
 
 def _raise_bad_request_on_value_error(exc: ValueError) -> None:
@@ -132,6 +149,38 @@ class CreateCheckinRequest(BaseModel):
 class ToggleLikeRequest(BaseModel):
     checkinId: int
     openid: str
+
+
+class CreateTeamRequest(BaseModel):
+    openid: str
+    name: str
+    description: str = ""
+    categoryId: str = "all"
+    durationDays: int = Field(default=7, ge=3, le=90)
+    targetDays: int = Field(default=5, ge=1, le=90)
+    isPublic: bool = True
+    maxMembers: int = Field(default=30, ge=2, le=100)
+    startDate: str = ""
+
+
+class TeamActionRequest(BaseModel):
+    openid: str
+
+
+class OfficialGroupConfigRequest(BaseModel):
+    openid: str
+    enabled: Optional[bool] = None
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    notice: Optional[str] = None
+    expireDate: Optional[str] = None
+
+
+class OfficialGroupQrUploadRequest(BaseModel):
+    openid: str
+    imageBase64: str
+    expireDate: Optional[str] = None
+    autoEnable: bool = True
 
 
 def _avatar_char(name: str, fallback: str = "运") -> str:
@@ -918,3 +967,593 @@ def get_my_checkins(
         "hasMore": has_more,
         "records": records,
     }
+
+
+def _load_teams_with_progress(
+    cur: Any,
+    team_rows: List[Dict[str, Any]],
+    viewer_openid: str,
+    today_key: str,
+) -> Dict[str, Dict[str, Any]]:
+    """批量加载多个小队的成员进度与汇总（避免 N+1 查询）"""
+    if not team_rows:
+        return {}
+
+    team_ids = [str(row["id"]) for row in team_rows]
+    cur.execute(
+        """
+        SELECT tm.team_id,
+               tm.openid,
+               tm.role,
+               tm.joined_at,
+               COALESCE(u.nickname, '运动搭子') AS nickname,
+               COALESCE(u.avatar_text, '运') AS avatar_text
+        FROM team_members tm
+        LEFT JOIN users u ON u.openid = tm.openid
+        WHERE tm.team_id = ANY(%s)
+        ORDER BY tm.joined_at ASC
+        """,
+        (team_ids,),
+    )
+    member_rows = cur.fetchall()
+
+    members_by_team: Dict[str, List[Dict[str, Any]]] = {tid: [] for tid in team_ids}
+    all_openids: Set[str] = set()
+    for m in member_rows:
+        tid = str(m["team_id"])
+        members_by_team.setdefault(tid, []).append(m)
+        all_openids.add(str(m["openid"]))
+
+    min_start = min(str(r["start_date"]) for r in team_rows)
+    max_end = max(str(r["end_date"]) for r in team_rows)
+
+    checkin_tuples: List[Dict[str, Any]] = []
+    if all_openids:
+        cur.execute(
+            """
+            SELECT DISTINCT openid, date_key, category_id
+            FROM checkins
+            WHERE openid = ANY(%s)
+              AND date_key >= %s
+              AND date_key <= %s
+            """,
+            (list(all_openids), min_start, max_end),
+        )
+        checkin_tuples = cur.fetchall()
+
+    result: Dict[str, Dict[str, Any]] = {}
+    for team_row in team_rows:
+        tid = str(team_row["id"])
+        t_start = str(team_row["start_date"])
+        t_end = str(team_row["end_date"])
+        t_cat = str(team_row.get("category_id") or "all")
+        t_members = members_by_team.get(tid, [])
+        t_openids = {str(m["openid"]) for m in t_members}
+
+        member_dates: Dict[str, Set[str]] = {}
+        for row in checkin_tuples:
+            oid = str(row["openid"])
+            if oid not in t_openids:
+                continue
+            dkey = str(row["date_key"])
+            if dkey < t_start or dkey > t_end:
+                continue
+            if t_cat != "all" and str(row["category_id"]) != t_cat:
+                continue
+            member_dates.setdefault(oid, set()).add(dkey)
+
+        progress = build_member_progress(
+            t_members,
+            member_dates,
+            today_key,
+            int(team_row.get("target_days") or 1),
+        )
+        summary = compute_team_summary(team_row, progress, viewer_openid, today_key)
+        result[tid] = {
+            "summary": summary,
+            "members": progress,
+        }
+
+    return result
+
+
+@app.get("/api/teams")
+def list_teams(
+    openid: str = Query(default=""),
+    dateKey: str = Query(default=""),
+) -> Dict[str, Any]:
+    """打卡小队列表：返回我已加入的小队 + 可一键加入的公开小队"""
+    try:
+        viewer_openid = validate_openid(openid, allow_empty=True)
+        today_key = validate_date_key(dateKey, allow_empty=True) or format_date_key(get_beijing_today())
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            my_rows: List[Dict[str, Any]] = []
+            if viewer_openid:
+                cur.execute(
+                    """
+                    SELECT t.*
+                    FROM teams t
+                    INNER JOIN team_members tm ON tm.team_id = t.id
+                    WHERE tm.openid = %s
+                    ORDER BY (t.end_date >= %s) DESC, t.created_at DESC
+                    LIMIT 30
+                    """,
+                    (viewer_openid, today_key),
+                )
+                my_rows = cur.fetchall()
+
+            my_ids = {str(r["id"]) for r in my_rows}
+            cur.execute(
+                """
+                SELECT t.*
+                FROM teams t
+                WHERE t.is_public = TRUE
+                  AND t.end_date >= %s
+                ORDER BY t.created_at DESC
+                LIMIT 30
+                """,
+                (today_key,),
+            )
+            public_rows = [r for r in cur.fetchall() if str(r["id"]) not in my_ids]
+
+            combined = my_rows + public_rows
+            loaded = _load_teams_with_progress(cur, combined, viewer_openid, today_key)
+
+    my_teams = [loaded[str(r["id"])]["summary"] for r in my_rows if str(r["id"]) in loaded]
+    public_teams = [loaded[str(r["id"])]["summary"] for r in public_rows if str(r["id"]) in loaded]
+    return {
+        "ok": True,
+        "myTeams": my_teams,
+        "publicTeams": public_teams,
+    }
+
+
+@app.post("/api/teams")
+def create_team(req: CreateTeamRequest) -> Dict[str, Any]:
+    """创建打卡小队 / 挑战赛"""
+    try:
+        openid = validate_openid(req.openid)
+        name = validate_safe_text(
+            sanitize_text(req.name),
+            field_label="小队名称",
+            max_len=24,
+            required=True,
+        )
+        description = validate_safe_text(
+            sanitize_text(req.description),
+            field_label="挑战口号",
+            max_len=80,
+            required=False,
+        )
+        category_id = validate_category_id(req.categoryId, allow_all=True)
+        today_str = format_date_key(get_beijing_today())
+        start_date = validate_date_key(req.startDate, allow_empty=True) or today_str
+        duration_days = int(req.durationDays)
+        target_days = min(duration_days, max(1, int(req.targetDays)))
+        end_date = compute_end_date(start_date, duration_days)
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    if not _team_rate_limiter.allow(openid, limit=10, window_seconds=300.0):
+        raise HTTPException(status_code=429, detail="创建小队过于频繁，请稍后再试")
+
+    check_content = f"{name} {description}".strip()
+    if check_content:
+        safe, reason = check_text_safety(check_content, openid, scene=3)
+        if not safe:
+            raise HTTPException(status_code=400, detail=reason)
+
+    team_id = f"team_{secrets.token_hex(6)}"
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM users WHERE openid = %s", (openid,))
+            if cur.fetchone() is None:
+                raise HTTPException(status_code=401, detail="用户未登录或身份无效")
+
+            cur.execute(
+                """
+                INSERT INTO teams (
+                    id, name, description, category_id,
+                    duration_days, target_days, start_date, end_date,
+                    is_public, max_members, creator_openid
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    team_id,
+                    name,
+                    description,
+                    category_id,
+                    duration_days,
+                    target_days,
+                    start_date,
+                    end_date,
+                    bool(req.isPublic),
+                    int(req.maxMembers),
+                    openid,
+                ),
+            )
+            team_row = cur.fetchone()
+
+            cur.execute(
+                """
+                INSERT INTO team_members (team_id, openid, role)
+                VALUES (%s, %s, 'leader')
+                """,
+                (team_id, openid),
+            )
+
+            loaded = _load_teams_with_progress(cur, [team_row], openid, today_str)
+
+    bundle = loaded[team_id]
+    return {
+        "ok": True,
+        "team": bundle["summary"],
+        "members": bundle["members"],
+    }
+
+
+@app.get("/api/teams/{team_id}")
+def get_team_detail(
+    team_id: str,
+    openid: str = Query(default=""),
+    dateKey: str = Query(default=""),
+) -> Dict[str, Any]:
+    """小队看板：进度条 + 今日已打卡/未打卡成员 + 队内打卡动态"""
+    try:
+        tid = validate_team_id(team_id)
+        viewer_openid = validate_openid(openid, allow_empty=True)
+        today_key = validate_date_key(dateKey, allow_empty=True) or format_date_key(get_beijing_today())
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM teams WHERE id = %s", (tid,))
+            team_row = cur.fetchone()
+            if not team_row:
+                raise HTTPException(status_code=404, detail="小队不存在或已解散")
+
+            loaded = _load_teams_with_progress(cur, [team_row], viewer_openid, today_key)
+            bundle = loaded[tid]
+            member_openids = [m["openid"] for m in bundle["members"]]
+
+            feed_rows: List[Dict[str, Any]] = []
+            if member_openids:
+                params: List[Any] = [
+                    viewer_openid,
+                    member_openids,
+                    str(team_row["start_date"]),
+                    str(team_row["end_date"]),
+                    viewer_openid,
+                ]
+                cat_clause = ""
+                if str(team_row.get("category_id") or "all") != "all":
+                    cat_clause = "AND c.category_id = %s"
+                    params.append(str(team_row["category_id"]))
+
+                cur.execute(
+                    f"""
+                    SELECT c.*,
+                           EXISTS(
+                               SELECT 1 FROM checkin_likes l
+                               WHERE l.checkin_id = c.id AND l.openid = %s
+                           ) AS liked
+                    FROM checkins c
+                    WHERE c.openid = ANY(%s)
+                      AND c.date_key >= %s
+                      AND c.date_key <= %s
+                      AND (c.is_public = TRUE OR c.openid = %s)
+                      {cat_clause}
+                    ORDER BY c.created_at DESC
+                    LIMIT 40
+                    """,
+                    params,
+                )
+                feed_rows = cur.fetchall()
+
+    return {
+        "ok": True,
+        "team": bundle["summary"],
+        "members": bundle["members"],
+        "feed": [_format_feed_row(row) for row in feed_rows],
+    }
+
+
+@app.post("/api/teams/{team_id}/join")
+def join_team(team_id: str, req: TeamActionRequest) -> Dict[str, Any]:
+    """加入打卡小队"""
+    try:
+        tid = validate_team_id(team_id)
+        openid = validate_openid(req.openid)
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM users WHERE openid = %s", (openid,))
+            if cur.fetchone() is None:
+                raise HTTPException(status_code=401, detail="用户未登录或身份无效")
+
+            cur.execute("SELECT * FROM teams WHERE id = %s", (tid,))
+            team_row = cur.fetchone()
+            if not team_row:
+                raise HTTPException(status_code=404, detail="小队不存在或已解散")
+
+            cur.execute(
+                "SELECT 1 FROM team_members WHERE team_id = %s AND openid = %s",
+                (tid, openid),
+            )
+            if cur.fetchone() is not None:
+                return {"ok": True, "joined": True, "alreadyMember": True}
+
+            cur.execute("SELECT COUNT(*) AS cnt FROM team_members WHERE team_id = %s", (tid,))
+            cnt = int((cur.fetchone() or {}).get("cnt") or 0)
+            if cnt >= int(team_row.get("max_members") or 30):
+                raise HTTPException(status_code=400, detail="该小队人数已满")
+
+            cur.execute(
+                """
+                INSERT INTO team_members (team_id, openid, role)
+                VALUES (%s, %s, 'member')
+                ON CONFLICT DO NOTHING
+                """,
+                (tid, openid),
+            )
+
+    return {"ok": True, "joined": True, "alreadyMember": False}
+
+
+@app.post("/api/teams/{team_id}/leave")
+def leave_team(team_id: str, req: TeamActionRequest) -> Dict[str, Any]:
+    """退出打卡小队（队长退出自动移交，无人时自动解散）"""
+    try:
+        tid = validate_team_id(team_id)
+        openid = validate_openid(req.openid)
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    disbanded = False
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM team_members WHERE team_id = %s AND openid = %s RETURNING role",
+                (tid, openid),
+            )
+            deleted = cur.fetchone()
+            if deleted is None:
+                return {"ok": True, "left": False, "disbanded": False}
+
+            cur.execute(
+                """
+                SELECT openid, role FROM team_members
+                WHERE team_id = %s
+                ORDER BY joined_at ASC
+                """,
+                (tid,),
+            )
+            remaining = cur.fetchall()
+            if not remaining:
+                cur.execute("DELETE FROM teams WHERE id = %s", (tid,))
+                disbanded = True
+            elif deleted["role"] == "leader" and not any(r["role"] == "leader" for r in remaining):
+                cur.execute(
+                    "UPDATE team_members SET role = 'leader' WHERE team_id = %s AND openid = %s",
+                    (tid, remaining[0]["openid"]),
+                )
+
+    return {"ok": True, "left": True, "disbanded": disbanded}
+
+
+@app.post("/api/teams/{team_id}/delete")
+def delete_team(team_id: str, req: TeamActionRequest) -> Dict[str, Any]:
+    """队长或管理员解散小队"""
+    try:
+        tid = validate_team_id(team_id)
+        openid = validate_openid(req.openid)
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT creator_openid FROM teams WHERE id = %s", (tid,))
+            team_row = cur.fetchone()
+            if not team_row:
+                raise HTTPException(status_code=404, detail="小队不存在或已解散")
+
+            cur.execute(
+                "SELECT role FROM team_members WHERE team_id = %s AND openid = %s",
+                (tid, openid),
+            )
+            member_row = cur.fetchone()
+            can_delete = (
+                is_admin_openid(openid)
+                or str(team_row["creator_openid"]) == openid
+                or bool(member_row and member_row["role"] == "leader")
+            )
+            if not can_delete:
+                raise HTTPException(status_code=403, detail="仅队长可解散小队")
+
+            cur.execute("DELETE FROM teams WHERE id = %s", (tid,))
+
+    return {"ok": True, "deleted": True}
+
+
+def _fetch_official_group_row(cur: Any) -> Optional[Dict[str, Any]]:
+    cur.execute(
+        """
+        SELECT enabled, title, subtitle, notice, expire_date, qr_mime, qr_version,
+               (qr_bytes IS NOT NULL AND octet_length(qr_bytes) > 0) AS has_qr
+        FROM official_group_config
+        WHERE id = 1
+        """
+    )
+    return cur.fetchone()
+
+
+@app.get("/api/official-group")
+def get_official_group(openid: str = Query(default="")) -> Dict[str, Any]:
+    """获取官方运动打卡群入口配置与二维码地址（无需发版动态更新）"""
+    try:
+        viewer_openid = validate_openid(openid, allow_empty=True)
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            row = _fetch_official_group_row(cur)
+
+    return format_official_group_response(row, is_admin=is_admin_openid(viewer_openid))
+
+
+@app.get("/api/official-group/qr")
+def get_official_group_qr() -> Response:
+    """输出官方打卡群二维码图片二进制流"""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT qr_bytes, qr_mime, qr_version FROM official_group_config WHERE id = 1"
+            )
+            row = cur.fetchone()
+
+    if not row or not row.get("qr_bytes") or not row.get("qr_mime"):
+        raise HTTPException(status_code=404, detail="暂未上传官方群二维码")
+
+    return Response(
+        content=bytes(row["qr_bytes"]),
+        media_type=str(row["qr_mime"]),
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.post("/api/official-group/config")
+def update_official_group_config(req: OfficialGroupConfigRequest) -> Dict[str, Any]:
+    """管理员更新官方群入口开关与文案"""
+    try:
+        openid = validate_openid(req.openid)
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    if not is_admin_openid(openid):
+        raise HTTPException(status_code=403, detail="仅管理员可修改官方群配置")
+
+    if not _official_group_rate_limiter.allow(openid, limit=30, window_seconds=60.0):
+        raise HTTPException(status_code=429, detail="操作过于频繁，请稍后再试")
+
+    try:
+        title = (
+            validate_safe_text(sanitize_text(req.title), field_label="群名称", max_len=24, required=True)
+            if req.title is not None
+            else None
+        )
+        subtitle = (
+            validate_safe_text(sanitize_text(req.subtitle), field_label="引导副标题", max_len=48, required=False)
+            if req.subtitle is not None
+            else None
+        )
+        notice = (
+            validate_safe_text(sanitize_text(req.notice), field_label="入群说明", max_len=100, required=False)
+            if req.notice is not None
+            else None
+        )
+        expire_date = (
+            validate_safe_text(sanitize_text(req.expireDate), field_label="有效期提示", max_len=30, required=False)
+            if req.expireDate is not None
+            else None
+        )
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO official_group_config (id, enabled, title, subtitle, notice, expire_date)
+                VALUES (1, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                    enabled = COALESCE(%s, official_group_config.enabled),
+                    title = COALESCE(%s, official_group_config.title),
+                    subtitle = COALESCE(%s, official_group_config.subtitle),
+                    notice = COALESCE(%s, official_group_config.notice),
+                    expire_date = COALESCE(%s, official_group_config.expire_date),
+                    updated_at = NOW()
+                """,
+                (
+                    bool(req.enabled) if req.enabled is not None else False,
+                    title if title is not None else DEFAULT_TITLE,
+                    subtitle if subtitle is not None else DEFAULT_SUBTITLE,
+                    notice if notice is not None else DEFAULT_NOTICE,
+                    expire_date if expire_date is not None else "",
+                    req.enabled,
+                    title,
+                    subtitle,
+                    notice,
+                    expire_date,
+                ),
+            )
+            row = _fetch_official_group_row(cur)
+
+    return format_official_group_response(row, is_admin=True)
+
+
+@app.post("/api/official-group/qr")
+def upload_official_group_qr(req: OfficialGroupQrUploadRequest) -> Dict[str, Any]:
+    """管理员上传或更换官方群二维码图片（直接入库并刷新版本号）"""
+    try:
+        openid = validate_openid(req.openid)
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    if not is_admin_openid(openid):
+        raise HTTPException(status_code=403, detail="仅管理员可更换官方群二维码")
+
+    if not _official_group_rate_limiter.allow(openid, limit=20, window_seconds=60.0):
+        raise HTTPException(status_code=429, detail="上传过于频繁，请稍后再试")
+
+    try:
+        qr_bytes, qr_mime = decode_and_validate_qr_base64(req.imageBase64)
+        expire_date = (
+            validate_safe_text(sanitize_text(req.expireDate), field_label="有效期提示", max_len=30, required=False)
+            if req.expireDate is not None
+            else None
+        )
+    except ValueError as exc:
+        _raise_bad_request_on_value_error(exc)
+
+    qr_version = int(time.time() * 1000)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO official_group_config (
+                    id, enabled, expire_date, qr_bytes, qr_mime, qr_version, updated_at
+                )
+                VALUES (1, %s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (id) DO UPDATE SET
+                    enabled = CASE WHEN %s THEN TRUE ELSE official_group_config.enabled END,
+                    expire_date = COALESCE(%s, official_group_config.expire_date),
+                    qr_bytes = EXCLUDED.qr_bytes,
+                    qr_mime = EXCLUDED.qr_mime,
+                    qr_version = EXCLUDED.qr_version,
+                    updated_at = NOW()
+                """,
+                (
+                    bool(req.autoEnable),
+                    expire_date if expire_date is not None else "",
+                    qr_bytes,
+                    qr_mime,
+                    qr_version,
+                    bool(req.autoEnable),
+                    expire_date,
+                ),
+            )
+            row = _fetch_official_group_row(cur)
+
+    return format_official_group_response(row, is_admin=True)

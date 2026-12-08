@@ -1,7 +1,7 @@
 <!-- miniprogram/pages/group/group.wxml -->
 <view class="page-container">
 
-  <!-- ================= 顶部双模式切换：公开广场（默认） / 群打卡圈 ================= -->
+  <!-- ================= 顶部双模式切换：打卡广场 / 打卡小队 ================= -->
   <view class="mode-switch">
     <view
       data-mode="public"
@@ -11,11 +11,11 @@
       🌍 打卡广场
     </view>
     <view
-      data-mode="group"
+      data-mode="team"
       bindtap="switchMode"
-      class="mode-tab {{activeMode === 'group' ? 'mode-tab-active' : ''}}"
+      class="mode-tab {{activeMode === 'team' ? 'mode-tab-active' : ''}}"
     >
-      👥 群打卡圈
+      🎯 打卡小队
     </view>
   </view>
 
@@ -42,10 +42,9 @@
   </view>
 
   <!-- ================================================================ -->
-  <!-- 模式 A：公开打卡广场（无需加群，所有用户实时可见） -->
+  <!-- 模式 A：打卡广场（无需加入小队，所有用户实时可见） -->
   <!-- ================================================================ -->
   <view wx:if="{{activeMode === 'public'}}">
-    <!-- 今日广场统计条 -->
     <view class="card plaza-banner">
       <view>
         <view class="plaza-title">运动打卡广场</view>
@@ -143,161 +142,475 @@
   </view>
 
   <!-- ================================================================ -->
-  <!-- 模式 B：群打卡圈（可选增强功能，保留方案 1 微信群动态消息卡片） -->
+  <!-- 模式 B：🎯 打卡小队 / 挑战赛 + 官方运动打卡群 -->
   <!-- ================================================================ -->
   <view wx:else>
-    <!-- 未绑定任何群时的引导 -->
-    <view wx:if="{{groups.length === 0}}" class="card empty-group-card">
-      <view class="empty-emoji">👥</view>
-      <view class="empty-title">还没有绑定微信打卡群</view>
-      <view class="empty-desc">
-        不加群也能正常打卡并上打卡广场。如果你和朋友有微信运动群，可以绑定一个群，每天发 1 次动态卡片，群友打卡自动刷新人数！
+
+    <!-- 官方运动打卡群入口卡（普通用户仅在开启且已传码时可见；管理员始终可见便于换码与开关） -->
+    <view
+      wx:if="{{(officialGroup.enabled && officialGroup.hasQr) || officialGroup.isAdmin}}"
+      class="official-banner"
+      bindtap="openOfficialModal"
+    >
+      <view class="official-banner-left">
+        <view class="official-icon">💬</view>
+        <view class="official-info">
+          <view class="official-title-row">
+            <text class="official-title">{{officialGroup.title}}</text>
+            <text wx:if="{{officialGroup.isAdmin && !officialGroup.hasQr}}" class="admin-status-tag admin-tag-warn">待传群码</text>
+            <text wx:elif="{{officialGroup.isAdmin && !officialGroup.enabled}}" class="admin-status-tag admin-tag-muted">已隐藏</text>
+            <text wx:elif="{{officialGroup.isAdmin}}" class="admin-status-tag admin-tag-live">展示中</text>
+          </view>
+          <view class="official-sub">{{officialGroup.subtitle}}</view>
+        </view>
       </view>
-      <view class="primary-btn bind-group-btn" bindtap="openCreateGroupModal">+ 绑定微信群</view>
+      <view class="official-cta">{{officialGroup.isAdmin ? '管理/查看 ›' : '扫码进群 ›'}}</view>
     </view>
 
-    <!-- 已绑定群：切换器 + 动态卡片面板 + 群动态流 -->
+    <!-- ================= 视图 B1：小队看板详情 ================= -->
+    <view wx:if="{{activeTeamId}}">
+      <view class="team-nav-bar">
+        <view class="team-back-btn" bindtap="backToTeamList">‹ 全部小队</view>
+        <view class="team-nav-actions" wx:if="{{activeTeam && activeTeam.joined}}">
+          <text wx:if="{{activeTeam.isLeader}}" class="team-danger-link" bindtap="confirmDeleteTeam">解散</text>
+          <text wx:else class="team-muted-link" bindtap="confirmLeaveTeam">退出小队</text>
+        </view>
+      </view>
+
+      <view wx:if="{{loadingTeamDetail && !activeTeam}}" class="card empty-feed">
+        <view class="empty-sub">正在加载小队看板...</view>
+      </view>
+
+      <block wx:elif="{{activeTeam}}">
+        <!-- 小队挑战主卡 -->
+        <view class="card team-hero-card">
+          <view class="team-hero-top">
+            <view class="team-hero-badges">
+              <text class="team-status-badge {{activeTeam.status === 'ended' ? 'status-ended' : 'status-active'}}">{{activeTeam.statusText}}</text>
+              <text class="cat-badge {{activeTeam.catCls}}">{{activeTeam.catEmoji}} {{activeTeam.catName}}</text>
+              <text class="team-vis-pill">{{activeTeam.isPublic ? '公开小队' : '邀请制'}}</text>
+            </view>
+            <view class="team-hero-title">{{activeTeam.name}}</view>
+            <view wx:if="{{activeTeam.description}}" class="team-hero-desc">{{activeTeam.description}}</view>
+            <view class="team-hero-meta">
+              <text>📅 {{activeTeam.dateRange}}</text>
+              <text>🎯 每人目标 {{activeTeam.targetDays}}/{{activeTeam.durationDays}} 天</text>
+              <text>👥 {{activeTeam.memberCount}}/{{activeTeam.maxMembers}} 人</text>
+            </view>
+          </view>
+
+          <!-- 小队整体进度条 -->
+          <view class="team-progress-box">
+            <view class="team-progress-head">
+              <text class="team-progress-label">小队总进度 {{activeTeam.totalCompletedDays}} / {{activeTeam.totalTargetDays}} 人天</text>
+              <text class="team-progress-pct">{{activeTeam.overallPercent}}%</text>
+            </view>
+            <view class="progress-track">
+              <view class="progress-fill" style="width: {{activeTeam.overallPercent}}%;"></view>
+            </view>
+            <view class="team-progress-foot">
+              <text>今日已打卡 {{activeTeam.todayCheckedCount}} / {{activeTeam.memberCount}} 人</text>
+              <text wx:if="{{activeTeam.achievedCount > 0}}" class="achieved-hint">🏅 已有 {{activeTeam.achievedCount}} 人达标</text>
+            </view>
+          </view>
+
+          <!-- 操作按钮 -->
+          <view class="team-hero-actions">
+            <block wx:if="{{!activeTeam.joined}}">
+              <view class="primary-btn team-join-btn" bindtap="joinCurrentTeam">+ 一键加入小队挑战</view>
+            </block>
+            <block wx:else>
+              <button open-type="share" data-share-type="team" class="team-action-btn team-action-primary">
+                📣 邀好友入队
+              </button>
+              <view wx:if="{{!activeTeam.checkedToday && activeTeam.status === 'active'}}" class="team-action-btn team-action-secondary" bindtap="goTodayTab">
+                ✓ 去今日打卡
+              </view>
+              <view wx:else class="team-action-btn team-action-done">
+                {{activeTeam.status === 'ended' ? '挑战已结束' : '今日已打卡 ✓'}}
+              </view>
+            </block>
+          </view>
+        </view>
+
+        <!-- 队员今日打卡 & 进度名单 -->
+        <view class="card roster-card">
+          <view class="roster-header">
+            <text class="roster-title">队员打卡看板（{{teamMembers.length}}）</text>
+            <text class="roster-sub">今日 {{activeTeam.todayCheckedCount}}/{{activeTeam.memberCount}} 已完成</text>
+          </view>
+
+          <view class="roster-list">
+            <view wx:for="{{teamMembers}}" wx:key="openid" class="roster-item">
+              <view class="roster-left">
+                <view class="avatar roster-avatar" style="background-color: {{item.avatarColor}};">{{item.avatarText}}</view>
+                <view class="roster-info">
+                  <view class="roster-name-row">
+                    <text class="roster-name">{{item.userName}}</text>
+                    <text wx:if="{{item.role === 'leader'}}" class="leader-badge">队长</text>
+                    <text wx:if="{{item.achieved}}" class="achieved-badge">🏅 已达标</text>
+                  </view>
+                  <view class="roster-bar-row">
+                    <view class="mini-progress-track">
+                      <view class="mini-progress-fill" style="width: {{item.progressPercent}}%;"></view>
+                    </view>
+                    <text class="roster-days">{{item.completedDays}}/{{item.targetDays}}天</text>
+                  </view>
+                </view>
+              </view>
+              <view class="today-check-pill {{item.checkedToday ? 'pill-checked' : 'pill-pending'}}">
+                {{item.checkedToday ? '✓ 今日已打卡' : '待打卡'}}
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 队内打卡动态 -->
+        <view class="feed-header">
+          <view class="feed-title">队内挑战动态（{{teamFeed.length}}）</view>
+          <view class="go-checkin-link" bindtap="goTodayTab">去打卡 →</view>
+        </view>
+
+        <view wx:if="{{teamFeed.length === 0}}" class="card empty-feed">
+          <view class="empty-emoji">🔥</view>
+          <view class="empty-title">挑战期内还没有打卡动态</view>
+          <view class="empty-sub">在「今日打卡」完成运动后，会自动同步到小队看板！</view>
+        </view>
+
+        <view wx:else class="feed-list">
+          <view wx:for="{{teamFeed}}" wx:key="id" class="card feed-card">
+            <view class="feed-user-row">
+              <view class="feed-user-left">
+                <view class="avatar" style="background-color: {{item.avatarColor}};">{{item.avatarText}}</view>
+                <view>
+                  <view class="user-name-row">
+                    <text class="user-name">{{item.userName}}</text>
+                    <text class="total-pill">🏅 总打卡 {{item.totalDays}} 天</text>
+                  </view>
+                  <view class="feed-time">{{item.displayTime}}</view>
+                </view>
+              </view>
+              <view class="cat-badge {{item.catCls}}">{{item.catEmoji}} {{item.catName}}</view>
+            </view>
+
+            <view class="feed-content-box">
+              <view class="feed-plan-row">
+                <text class="feed-plan-name">{{item.planName}}</text>
+                <text wx:if="{{item.isCustom}}" class="custom-tag">实况微调</text>
+              </view>
+              <view class="feed-actual">{{item.actualText}}</view>
+            </view>
+
+            <view class="feed-bottom-row">
+              <text wx:if="{{item.moodLabel}}" class="feed-mood-pill">{{item.moodLabel}}</text>
+              <view class="feed-bottom-actions">
+                <button
+                  open-type="share"
+                  data-share-type="feed"
+                  data-source="team"
+                  data-id="{{item.id}}"
+                  class="feed-share-btn"
+                >
+                  分享
+                </button>
+                <view
+                  data-id="{{item.id}}"
+                  data-source="team"
+                  bindtap="toggleLike"
+                  class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
+                >
+                  <text>{{item.liked ? '👍' : '👍🏻'}}</text>
+                  <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </block>
+    </view>
+
+    <!-- ================= 视图 B2：小队列表（我的小队 + 发现公开小队） ================= -->
     <view wx:else>
-      <scroll-view scroll-x class="group-tabs-scroll" enhanced show-scrollbar="{{false}}">
-        <view class="group-tabs-row">
+      <view class="team-section-head">
+        <view class="team-section-title">我加入的小队（{{myTeams.length}}）</view>
+        <view class="create-team-btn" bindtap="openCreateTeamModal">+ 发起小队</view>
+      </view>
+
+      <view wx:if="{{loadingTeams && myTeams.length === 0 && publicTeams.length === 0}}" class="card empty-feed">
+        <view class="empty-sub">正在加载打卡小队...</view>
+      </view>
+
+      <view wx:elif="{{myTeams.length === 0 && publicTeams.length === 0}}" class="card empty-group-card">
+        <view class="empty-emoji">🎯</view>
+        <view class="empty-title">发起你的第一个打卡小队吧</view>
+        <view class="empty-desc">
+          设定 7 天 / 14 天 / 30 天挑战目标，发卡片喊好友组队。平时正常打卡会自动计入小队进度，谁坚持谁偷懒一目了然！
+        </view>
+        <view class="primary-btn bind-group-btn" bindtap="openCreateTeamModal">+ 发起打卡小队</view>
+      </view>
+
+      <block wx:else>
+        <!-- 我加入的小队 -->
+        <view wx:if="{{myTeams.length === 0}}" class="card team-mini-empty">
+          <text class="team-mini-empty-text">暂未加入小队，可以发起一个，或直接加入下方公开小队 👇</text>
+        </view>
+        <view wx:else class="team-card-list">
           <view
-            wx:for="{{groups}}"
+            wx:for="{{myTeams}}"
             wx:key="id"
             data-id="{{item.id}}"
-            bindtap="selectGroup"
-            class="group-pill {{currentGroup && currentGroup.id === item.id ? 'group-pill-active' : ''}}"
+            bindtap="openTeamDetail"
+            class="card team-list-card"
           >
-            <text>👥</text>
-            <text>{{item.name}}</text>
-            <text class="group-pill-count">({{item.roomLimit}}人)</text>
-          </view>
-          <view class="group-pill group-pill-add" bindtap="openCreateGroupModal">+ 新建群</view>
-        </view>
-      </scroll-view>
+            <view class="team-card-top">
+              <view class="team-card-badges">
+                <text class="team-status-badge {{item.status === 'ended' ? 'status-ended' : 'status-active'}}">{{item.statusText}}</text>
+                <text class="cat-badge {{item.catCls}}">{{item.catEmoji}} {{item.catName}}</text>
+              </view>
+              <text class="today-check-pill {{item.checkedToday ? 'pill-checked' : 'pill-pending'}}">
+                {{item.checkedToday ? '✓ 今日已卡' : '待打卡'}}
+              </text>
+            </view>
 
-      <!-- 方案 1：群动态消息卡片面板（简短按钮） -->
-      <view wx:if="{{currentGroup}}" class="card dynamic-card-panel">
-        <view class="panel-top">
-          <view>
-            <view class="panel-title">{{currentGroup.name}}</view>
-            <view class="panel-sub">
-              今日已打卡 {{currentGroup.memberCount}} / {{currentGroup.roomLimit}} 人 · {{currentGroup.sentToday ? '动态卡自动刷新中' : '今日尚未发群卡'}}
+            <view class="team-card-name">{{item.name}}</view>
+            <view wx:if="{{item.description}}" class="team-card-desc">{{item.description}}</view>
+
+            <view class="team-card-progress">
+              <view class="progress-track">
+                <view class="progress-fill" style="width: {{item.overallPercent}}%;"></view>
+              </view>
+              <view class="team-card-stats">
+                <text>👥 {{item.memberCount}} 人 · 今日 {{item.todayCheckedCount}}/{{item.memberCount}} 已卡</text>
+                <text class="team-card-goal">我已完成 {{item.myCompletedDays}}/{{item.targetDays}} 天</text>
+              </view>
             </view>
           </view>
-          <button open-type="share" class="short-share-btn {{currentGroup.sentToday ? 'short-share-btn-sub' : ''}}">
-            {{currentGroup.sentToday ? '重发群卡' : '发群卡'}}
-          </button>
         </view>
 
-        <view class="auto-sync-row">
-          <view class="auto-sync-info">
-            <view class="auto-sync-title">打卡后自动同步此群卡片</view>
-            <view class="auto-sync-sub">每天发 1 次到群，后续群友打卡自动刷新人数</view>
+        <!-- 发现公开小队 -->
+        <view wx:if="{{publicTeams.length > 0}}" class="public-teams-wrap">
+          <view class="team-section-head">
+            <view class="team-section-title">🔥 发现公开小队（一键加入）</view>
           </view>
-          <switch checked="{{autoSyncGroupCard}}" color="#07C160" bindchange="toggleAutoSync" />
-        </view>
-      </view>
-
-      <!-- 群动态列表 -->
-      <view class="feed-header">
-        <view class="feed-title">今日群友打卡（{{groupFeed.length}}）</view>
-        <view class="go-checkin-link" bindtap="goTodayTab">去打卡 →</view>
-      </view>
-
-      <view wx:if="{{groupFeed.length === 0}}" class="card empty-feed">
-        <view class="empty-emoji">🏃</view>
-        <view class="empty-title">今天群里还没有人打卡</view>
-        <view class="empty-sub">点右上角「发群卡」喊群友一起来运动吧！</view>
-      </view>
-
-      <view wx:else class="feed-list">
-        <view wx:for="{{groupFeed}}" wx:key="id" class="card feed-card">
-          <view class="feed-user-row">
-            <view class="feed-user-left">
-              <view class="avatar" style="background-color: {{item.avatarColor}};">{{item.avatarText}}</view>
-              <view>
-                <view class="user-name-row">
-                  <text class="user-name">{{item.userName}}</text>
-                  <text class="total-pill">🏅 总打卡 {{item.totalDays}} 天</text>
+          <view class="team-card-list">
+            <view
+              wx:for="{{publicTeams}}"
+              wx:key="id"
+              data-id="{{item.id}}"
+              bindtap="openTeamDetail"
+              class="card team-list-card"
+            >
+              <view class="team-card-top">
+                <view class="team-card-badges">
+                  <text class="team-status-badge status-active">{{item.statusText}}</text>
+                  <text class="cat-badge {{item.catCls}}">{{item.catEmoji}} {{item.catName}}</text>
                 </view>
-                <view class="feed-time">{{item.displayTime}}</view>
+                <view
+                  class="quick-join-btn"
+                  data-id="{{item.id}}"
+                  catchtap="quickJoinTeam"
+                >
+                  + 加入
+                </view>
               </view>
-            </view>
-            <view class="cat-badge {{item.catCls}}">{{item.catEmoji}} {{item.catName}}</view>
-          </view>
 
-          <view class="feed-content-box">
-            <view class="feed-plan-row">
-              <text class="feed-plan-name">{{item.planName}}</text>
-              <text wx:if="{{item.isCustom}}" class="custom-tag">实况微调</text>
-            </view>
-            <view class="feed-actual">{{item.actualText}}</view>
-          </view>
+              <view class="team-card-name">{{item.name}}</view>
+              <view wx:if="{{item.description}}" class="team-card-desc">{{item.description}}</view>
 
-          <view class="feed-bottom-row">
-            <text wx:if="{{item.moodLabel}}" class="feed-mood-pill">{{item.moodLabel}}</text>
-            <view class="feed-bottom-actions">
-              <button
-                open-type="share"
-                data-share-type="feed"
-                data-source="group"
-                data-id="{{item.id}}"
-                class="feed-share-btn"
-              >
-                分享
-              </button>
-              <view
-                data-id="{{item.id}}"
-                data-source="group"
-                bindtap="toggleLike"
-                class="like-btn {{item.liked ? 'like-btn-active' : ''}}"
-              >
-                <text>{{item.liked ? '👍' : '👍🏻'}}</text>
-                <text>{{item.likes > 0 ? item.likes : '点赞'}}</text>
+              <view class="team-card-progress">
+                <view class="progress-track">
+                  <view class="progress-fill" style="width: {{item.overallPercent}}%;"></view>
+                </view>
+                <view class="team-card-stats">
+                  <text>👥 {{item.memberCount}}/{{item.maxMembers}} 人 · 今日 {{item.todayCheckedCount}} 人已卡</text>
+                  <text class="team-card-goal">目标 {{item.targetDays}}/{{item.durationDays}} 天</text>
+                </view>
               </view>
             </view>
           </view>
         </view>
-      </view>
+      </block>
     </view>
   </view>
 
-  <!-- ================= 新建/绑定新打卡群弹窗 ================= -->
-  <view wx:if="{{showCreateGroupModal}}" class="modal-mask" bindtap="closeCreateGroupModal">
+  <!-- ================= 弹窗 1：发起新打卡小队 ================= -->
+  <view wx:if="{{showCreateTeamModal}}" class="modal-mask" bindtap="closeCreateTeamModal">
     <view class="bottom-sheet" catchtap="noop">
       <view class="sheet-handle"></view>
       <view class="sheet-header">
         <view>
-          <view class="sheet-title">绑定微信打卡群</view>
-          <view class="sheet-subtitle">绑定后可发送每日动态接龙卡片到该群</view>
+          <view class="sheet-title">发起打卡小队</view>
+          <view class="sheet-subtitle">设定周期和目标天数，平时打卡自动计入进度</view>
         </view>
-        <view class="close-btn" bindtap="closeCreateGroupModal">✕</view>
+        <view class="close-btn" bindtap="closeCreateTeamModal">✕</view>
       </view>
 
       <view class="form-block">
-        <view class="form-label">群名称</view>
+        <view class="form-label">小队名称</view>
         <input
           class="text-input"
-          value="{{newGroupName}}"
-          bindinput="onNewGroupNameInput"
-          placeholder="例如：自律健身搭子群 / 周末跑团"
-          maxlength="20"
+          value="{{newTeamName}}"
+          bindinput="onNewTeamNameInput"
+          placeholder="例如：7天早起跑步小队 / 本月健身冲刺"
+          maxlength="24"
         />
       </view>
 
       <view class="form-block">
-        <view class="form-label">群目标人数（动态卡片分母）</view>
+        <view class="form-label">挑战口号（选填）</view>
+        <input
+          class="text-input"
+          value="{{newTeamDesc}}"
+          bindinput="onNewTeamDescInput"
+          placeholder="例如：每天动起来，互相监督不摆烂！"
+          maxlength="80"
+        />
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">挑战周期</view>
+        <view class="preset-grid">
+          <view
+            wx:for="{{durationPresets}}"
+            wx:key="days"
+            data-days="{{item.days}}"
+            bindtap="selectNewTeamDuration"
+            class="preset-chip {{newTeamDuration === item.days ? 'preset-chip-active' : ''}}"
+          >
+            {{item.label}}
+          </view>
+        </view>
+      </view>
+
+      <view class="form-block">
+        <view class="target-stepper-row">
+          <view>
+            <view class="form-label" style="margin-bottom: 4rpx;">每人达标天数</view>
+            <view class="form-sub-hint">周期 {{newTeamDuration}} 天内累计打卡达标天数</view>
+          </view>
+          <view class="stepper">
+            <view class="stepper-btn" data-delta="-1" bindtap="stepNewTeamTarget">−</view>
+            <text class="stepper-val">{{newTeamTarget}} 天</text>
+            <view class="stepper-btn" data-delta="1" bindtap="stepNewTeamTarget">+</view>
+          </view>
+        </view>
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">运动项目限制</view>
+        <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
+          <view class="filter-row">
+            <view
+              wx:for="{{teamCategoryOptions}}"
+              wx:key="id"
+              data-id="{{item.id}}"
+              bindtap="selectNewTeamCategory"
+              class="filter-pill {{newTeamCategoryId === item.id ? 'filter-pill-active' : ''}}"
+            >
+              <text>{{item.emoji}}</text>
+              <text>{{item.name}}</text>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+
+      <view class="form-block public-switch-row">
+        <view class="public-switch-info">
+          <view class="public-switch-title">设为公开小队</view>
+          <view class="public-switch-sub">开启后大家可在列表直接一键加入；关闭则仅通过邀请卡片加入</view>
+        </view>
+        <switch checked="{{newTeamIsPublic}}" color="#07C160" bindchange="onNewTeamPublicChange" />
+      </view>
+
+      <view class="form-block">
+        <view class="form-label">人数上限（2 ~ 100）</view>
         <input
           class="text-input"
           type="number"
-          value="{{newGroupLimit}}"
-          bindinput="onNewGroupLimitInput"
+          value="{{newTeamMaxMembers}}"
+          bindinput="onNewTeamMaxInput"
           placeholder="默认 30"
-          maxlength="4"
+          maxlength="3"
         />
       </view>
 
-      <view class="primary-btn" bindtap="confirmCreateGroup">创建并设为默认群</view>
+      <view class="primary-btn" bindtap="confirmCreateTeam">立即创建并邀好友</view>
+    </view>
+  </view>
+
+  <!-- ================= 弹窗 2：官方运动打卡群二维码（管理员可直接换图与开关） ================= -->
+  <view wx:if="{{showOfficialModal}}" class="modal-mask" bindtap="closeOfficialModal">
+    <view class="bottom-sheet" catchtap="noop">
+      <view class="sheet-handle"></view>
+      <view class="sheet-header">
+        <view>
+          <view class="sheet-title">{{officialGroup.title}}</view>
+          <view class="sheet-subtitle">{{officialGroup.subtitle}}</view>
+        </view>
+        <view class="close-btn" bindtap="closeOfficialModal">✕</view>
+      </view>
+
+      <!-- 二维码展示区 -->
+      <view class="qr-stage">
+        <block wx:if="{{officialGroup.hasQr && officialQrFullUrl}}">
+          <image
+            src="{{officialQrFullUrl}}"
+            mode="aspectFit"
+            show-menu-by-longpress="true"
+            bindtap="previewOfficialQr"
+            class="official-qr-img"
+          />
+          <view wx:if="{{officialGroup.expireDate}}" class="qr-expire-pill">{{officialGroup.expireDate}}</view>
+          <view class="qr-tip">{{officialGroup.notice}}</view>
+          <view class="qr-sub-tip">长按上方二维码识别入群，或点击图片放大保存</view>
+        </block>
+        <block wx:else>
+          <view class="qr-empty-box">
+            <view class="empty-emoji">🖼️</view>
+            <view class="empty-title">暂未上传官方群二维码</view>
+            <view class="empty-sub">管理员可在下方一键从相册上传群二维码图片</view>
+          </view>
+        </block>
+      </view>
+
+      <!-- 仅管理员可见：一键换码 + 开关显示 + 文案配置 -->
+      <view wx:if="{{officialGroup.isAdmin}}" class="admin-panel">
+        <view class="admin-panel-title">🛠️ 管理员快捷管理（仅你可见）</view>
+
+        <view class="admin-switch-row">
+          <view>
+            <view class="public-switch-title">对外显示官方群入口</view>
+            <view class="public-switch-sub">提审或二维码过期时可一键隐藏，随时再开启</view>
+          </view>
+          <switch checked="{{officialGroup.enabled}}" color="#07C160" bindchange="toggleOfficialGroupEnabled" />
+        </view>
+
+        <view class="admin-upload-btn" bindtap="chooseAndUploadOfficialQr">
+          {{uploadingOfficialQr ? '正在上传...' : (officialGroup.hasQr ? '📷 更换群二维码图片' : '📷 上传群二维码图片')}}
+        </view>
+
+        <view class="form-block" style="margin-top: 20rpx;">
+          <view class="form-label">群名称</view>
+          <input class="text-input" value="{{adminTitleDraft}}" bindinput="onAdminTitleInput" maxlength="24" />
+        </view>
+
+        <view class="form-block">
+          <view class="form-label">卡片引导语</view>
+          <input class="text-input" value="{{adminSubtitleDraft}}" bindinput="onAdminSubtitleInput" maxlength="48" />
+        </view>
+
+        <view class="form-block">
+          <view class="form-label">有效期提示（选填，如：有效期至 12月15日）</view>
+          <input class="text-input" value="{{adminExpireDraft}}" bindinput="onAdminExpireInput" placeholder="例如：有效期至 12月15日" maxlength="30" />
+        </view>
+
+        <view class="form-block">
+          <view class="form-label">入群说明</view>
+          <input class="text-input" value="{{adminNoticeDraft}}" bindinput="onAdminNoticeInput" maxlength="100" />
+        </view>
+
+        <view class="secondary-btn admin-save-btn" bindtap="saveOfficialGroupText">保存文案设置</view>
+      </view>
     </view>
   </view>
 

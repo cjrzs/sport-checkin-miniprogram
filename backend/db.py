@@ -121,6 +121,48 @@ def init_db() -> None:
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (checkin_id, openid)
     );
+
+    CREATE TABLE IF NOT EXISTS teams (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        category_id TEXT NOT NULL DEFAULT 'all',
+        duration_days INT NOT NULL DEFAULT 7,
+        target_days INT NOT NULL DEFAULT 5,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        is_public BOOLEAN NOT NULL DEFAULT TRUE,
+        max_members INT NOT NULL DEFAULT 30,
+        creator_openid TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_teams_public_end
+        ON teams (is_public, end_date DESC, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS team_members (
+        team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        openid TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'member',
+        joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (team_id, openid)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_team_members_openid
+        ON team_members (openid, joined_at DESC);
+
+    CREATE TABLE IF NOT EXISTS official_group_config (
+        id INT PRIMARY KEY DEFAULT 1,
+        enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        title TEXT NOT NULL DEFAULT '官方运动打卡群',
+        subtitle TEXT NOT NULL DEFAULT '加入官方微信群，找运动搭子互相监督',
+        notice TEXT NOT NULL DEFAULT '长按下方二维码识别入群，如二维码过期请联系群主更新',
+        expire_date TEXT NOT NULL DEFAULT '',
+        qr_bytes BYTEA,
+        qr_mime TEXT NOT NULL DEFAULT '',
+        qr_version BIGINT NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     """
     with get_conn() as conn:
         with conn.cursor() as cur:

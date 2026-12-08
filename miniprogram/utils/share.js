@@ -220,6 +220,28 @@ function parseIncomingShareCard(query) {
   };
 }
 
+/**
+ * 构建邀请好友加入打卡小队的分享卡片
+ */
+function buildTeamSharePayload({ team, userName = '' } = {}) {
+  if (!team || !team.id) {
+    return {
+      title: '🎯 律动打卡小队：一起坚持运动打卡吧！',
+      path: '/pages/group/group?tab=team'
+    };
+  }
+  const cleanName = truncateText(team.name, 16);
+  const cleanUser = truncateText(userName, 10);
+  const goalText = `${team.durationDays || 7}天打卡${team.targetDays || 5}天`;
+  const title = cleanUser
+    ? `🎯 ${cleanUser}邀你加入「${cleanName}」· ${goalText}`
+    : `🎯 邀你加入「${cleanName}」· ${goalText}挑战`;
+  return {
+    title,
+    path: `/pages/group/group?tab=team&teamId=${encodeURIComponent(team.id)}`
+  };
+}
+
 module.exports = {
   normalizeText,
   truncateText,
@@ -227,5 +249,6 @@ module.exports = {
   extractLatestTodayCheckin,
   formatCheckinSummary,
   buildSharePayload,
+  buildTeamSharePayload,
   parseIncomingShareCard
 };

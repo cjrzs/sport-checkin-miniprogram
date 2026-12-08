@@ -24,6 +24,7 @@ services:
       WECHAT_APP_ID: ${WECHAT_APP_ID:-wx5824b11944edf972}
       WECHAT_APP_SECRET: ${WECHAT_APP_SECRET:-}
       WECHAT_MOCK_OPENID: ${WECHAT_MOCK_OPENID:-}
+      ADMIN_OPENIDS: ${ADMIN_OPENIDS:-}
     depends_on:
       db:
         condition: service_healthy

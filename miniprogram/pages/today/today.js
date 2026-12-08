@@ -673,22 +673,11 @@ Page({
 
   onShareAppMessage(res) {
     const state = storage.loadState();
-    const payload = this.data.sharePayload;
-    const group = (payload && payload.group) || this.data.boundGroup;
     const totalDays = this.data.totalDays;
     const todayKey = dateUtil.getTodayKey();
     const record = this.resolveShareRecord(res, state);
 
-    const activityId = group ? ((payload && payload.activityId) || group.activityId || '') : '';
-    const roomLimit = group ? (group.roomLimit || 50) : 50;
-
-    if (group) {
-      storage.markDailyCardSent(group.id);
-      setTimeout(() => {
-        this.setData({ showSuccessModal: false });
-        this.refreshPage();
-      }, 500);
-    } else if (this.data.showSuccessModal) {
+    if (this.data.showSuccessModal) {
       setTimeout(() => {
         this.setData({ showSuccessModal: false });
       }, 500);
@@ -698,11 +687,9 @@ Page({
       record,
       totalDays,
       userName: state.user && state.user.name,
-      group,
-      activityId,
-      roomLimit,
       dateKey: todayKey,
-      todayKey
+      todayKey,
+      isPublicMode: true
     });
   }
 });

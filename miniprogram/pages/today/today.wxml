@@ -53,32 +53,6 @@
     </view>
   </view>
 
-  <!-- ================= 可选：已绑定微信群的动态卡片联动条（简短按钮） ================= -->
-  <view class="group-sync-bar" wx:if="{{boundGroup}}">
-    <view class="sync-bar-left" bindtap="goGroupTab">
-      <view class="sync-dot {{boundGroup.sentToday ? 'sync-dot-live' : 'sync-dot-idle'}}"></view>
-      <view class="sync-bar-info">
-        <view class="sync-bar-title">
-          <text class="sync-group-name">{{boundGroup.name}}</text>
-          <text class="sync-badge">{{boundGroup.sentToday ? '自动同步中' : '未发动态卡'}}</text>
-        </view>
-        <view class="sync-bar-sub" wx:if="{{boundGroup.sentToday}}">
-          今日 {{boundGroup.memberCount}}/{{boundGroup.roomLimit}} 人 · 打卡自动刷新群卡
-        </view>
-        <view class="sync-bar-sub" wx:else>
-          发 1 次到群，后续群友打卡自动刷新
-        </view>
-      </view>
-    </view>
-    <button
-      open-type="share"
-      data-share-type="latest"
-      class="sync-share-btn {{boundGroup.sentToday ? 'sync-share-btn-subtle' : ''}}"
-    >
-      {{boundGroup.sentToday ? '重发' : '发群卡'}}
-    </button>
-  </view>
-
   <!-- ================= 今日运动计划 ================= -->
   <view class="section-header">
     <view class="section-title-wrap">
@@ -151,7 +125,7 @@
             data-id="{{item.id}}"
             class="mini-share-btn"
           >
-            {{boundGroup ? '发群卡' : '分享打卡'}}
+            分享打卡
           </button>
         </view>
       </view>
@@ -173,7 +147,7 @@
             <view class="extra-sub">{{item.time}} · {{item.duration}} · {{item.mood}}</view>
           </view>
         </view>
-        <button open-type="share" data-share-type="extra" data-id="{{item.id}}" class="mini-share-btn">{{boundGroup ? '发群卡' : '分享打卡'}}</button>
+        <button open-type="share" data-share-type="extra" data-id="{{item.id}}" class="mini-share-btn">分享打卡</button>
       </view>
       <view class="extra-note">{{item.actualText}}</view>
     </view>
@@ -408,34 +382,18 @@
       </view>
 
       <!-- 同步反馈 -->
-      <view class="sync-result-box {{successInfo.cardActiveToday ? 'sync-result-auto' : 'sync-result-info'}}">
+      <view class="sync-result-box {{successInfo.publishedPublic ? 'sync-result-auto' : 'sync-result-info'}}">
         <view class="sync-result-title" wx:if="{{successInfo.publishedPublic}}">
           ✅ 已同步到「打卡广场」
         </view>
-        <view class="sync-result-desc" wx:if="{{successInfo.hasGroup && successInfo.cardActiveToday}}">
-          「{{successInfo.groupName}}」群动态卡片已自动刷新为 {{successInfo.memberCount}}/{{successInfo.roomLimit}} 人，无需重复转发！
-        </view>
-        <view class="sync-result-desc" wx:elif="{{successInfo.hasGroup}}">
-          你已绑定「{{successInfo.groupName}}」，点下方「发群卡」发一次到群，今天群友打卡都会自动更新卡片。
-        </view>
-        <view class="sync-result-desc" wx:else>
-          无需加群也能在打卡圈看到大家！点下方「分享本次打卡」可将本次打卡内容直接发给好友。
+        <view class="sync-result-desc">
+          本次打卡进度已自动计入你加入的「打卡小队」挑战！点下方可分享给好友一起坚持。
         </view>
       </view>
 
       <view class="success-actions">
-        <block wx:if="{{successInfo.hasGroup && !successInfo.cardActiveToday}}">
-          <button open-type="share" data-share-type="success" class="primary-btn">发群卡</button>
-          <view class="secondary-btn" bindtap="closeSuccessModal">完成</view>
-        </block>
-        <block wx:elif="{{!successInfo.hasGroup}}">
-          <button open-type="share" data-share-type="success" class="primary-btn">分享本次打卡</button>
-          <view class="secondary-btn" bindtap="closeSuccessModal">完成</view>
-        </block>
-        <block wx:else>
-          <view class="primary-btn" bindtap="closeSuccessModal">完成</view>
-          <button open-type="share" data-share-type="success" class="secondary-btn">分享本次打卡</button>
-        </block>
+        <button open-type="share" data-share-type="success" class="primary-btn">分享本次打卡</button>
+        <view class="secondary-btn" bindtap="closeSuccessModal">完成</view>
       </view>
     </view>
   </view>

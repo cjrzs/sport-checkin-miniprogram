@@ -6,12 +6,13 @@ const API_BASE_KEY = 'sport.apiBaseUrl';
 const ALLOW_DEVTOOLS_PROD_WRITE_KEY = 'sport.allowDevtoolsProdWrite';
 const PROD_API_BASE_URL = 'https://sport.whisperer.top';
 const LOCAL_API_BASE_URL = 'http://127.0.0.1:8010';
-const DEVTOOLS_BLOCKED_WRITE_PATHS = new Set([
+const DEVTOOLS_BLOCKED_WRITE_PREFIXES = [
   '/api/user/profile',
   '/api/checkins',
-  '/api/checkins/like',
-  '/api/group-card/prepare'
-]);
+  '/api/group-card/',
+  '/api/teams',
+  '/api/official-group/'
+];
 let inflightLoginPromise = null;
 
 function isDevtools() {
@@ -92,7 +93,10 @@ function request(path, options) {
   const method = String(cfg.method || 'GET').toUpperCase();
   const cleanPath = String(path || '').split('?')[0];
 
-  if (isDevtoolsProdWriteBlocked() && method !== 'GET' && DEVTOOLS_BLOCKED_WRITE_PATHS.has(cleanPath)) {
+  const isBlockedWritePath = DEVTOOLS_BLOCKED_WRITE_PREFIXES.some(
+    prefix => cleanPath === prefix || cleanPath.startsWith(prefix)
+  );
+  if (isDevtoolsProdWriteBlocked() && method !== 'GET' && isBlockedWritePath) {
     const err = new Error('开发者工具已开启生产只读保护，已拦截写入线上数据');
     err.code = 'DEVTOOLS_PROD_WRITE_BLOCKED';
     return Promise.reject(err);
@@ -236,6 +240,71 @@ function fetchMyCheckins({ openid = '', categoryId = 'all', dateKey = '', limit 
   return request(`/api/checkins/mine?${q}`, { method: 'GET' });
 }
 
+function fetchTeams({ openid = '', dateKey = '' }) {
+  const q = [
+    `openid=${encodeURIComponent(openid)}`,
+    `dateKey=${encodeURIComponent(dateKey)}`
+  ].join('&');
+  return request(`/api/teams?${q}`, { method: 'GET' });
+}
+
+function createTeam(payload) {
+  return request('/api/teams', {
+    method: 'POST',
+    data: payload
+  });
+}
+
+function fetchTeamDetail(teamId, { openid = '', dateKey = '' }) {
+  const q = [
+    `openid=${encodeURIComponent(openid)}`,
+    `dateKey=${encodeURIComponent(dateKey)}`
+  ].join('&');
+  return request(`/api/teams/${encodeURIComponent(teamId)}?${q}`, { method: 'GET' });
+}
+
+function joinTeam(teamId, openid) {
+  return request(`/api/teams/${encodeURIComponent(teamId)}/join`, {
+    method: 'POST',
+    data: { openid }
+  });
+}
+
+function leaveTeam(teamId, openid) {
+  return request(`/api/teams/${encodeURIComponent(teamId)}/leave`, {
+    method: 'POST',
+    data: { openid }
+  });
+}
+
+function deleteTeam(teamId, openid) {
+  return request(`/api/teams/${encodeURIComponent(teamId)}/delete`, {
+    method: 'POST',
+    data: { openid }
+  });
+}
+
+function fetchOfficialGroup(openid = '') {
+  return request(`/api/official-group?openid=${encodeURIComponent(openid)}`, {
+    method: 'GET'
+  });
+}
+
+function updateOfficialGroupConfig(payload) {
+  return request('/api/official-group/config', {
+    method: 'POST',
+    data: payload
+  });
+}
+
+function uploadOfficialGroupQr(payload) {
+  return request('/api/official-group/qr', {
+    method: 'POST',
+    data: payload,
+    timeout: 20000
+  });
+}
+
 module.exports = {
   PROD_API_BASE_URL,
   LOCAL_API_BASE_URL,
@@ -255,5 +324,14 @@ module.exports = {
   fetchGroupFeed,
   fetchMyCheckins,
   toggleCheckinLike,
+  fetchTeams,
+  createTeam,
+  fetchTeamDetail,
+  joinTeam,
+  leaveTeam,
+  deleteTeam,
+  fetchOfficialGroup,
+  updateOfficialGroupConfig,
+  uploadOfficialGroupQr,
   request
 };

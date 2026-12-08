@@ -116,7 +116,7 @@
   color: #07C160;
 }
 
-/* 公开广场头部 */
+/* 打卡广场头部 */
 .plaza-banner {
   display: flex;
   align-items: center;
@@ -185,7 +185,125 @@
   font-weight: 600;
 }
 
-/* 群打卡圈空态 */
+/* ================= 官方运动打卡群入口横幅 ================= */
+.official-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+  padding: 22rpx 24rpx;
+  margin-bottom: 22rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(135deg, #ECFDF5 0%, #F0FDF4 100%);
+  border: 1rpx solid #BBF7D0;
+  box-shadow: 0 4rpx 16rpx rgba(7, 193, 96, 0.08);
+}
+
+.official-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.official-icon {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 20rpx;
+  background: #07C160;
+  color: #FFFFFF;
+  font-size: 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.official-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.official-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+
+.official-title {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #064E3B;
+}
+
+.official-sub {
+  font-size: 22rpx;
+  color: #047857;
+  margin-top: 4rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.official-cta {
+  flex-shrink: 0;
+  padding: 10rpx 18rpx;
+  border-radius: 999rpx;
+  background: #FFFFFF;
+  color: #07C160;
+  font-size: 22rpx;
+  font-weight: 700;
+  border: 1rpx solid #A7F3D0;
+}
+
+.admin-status-tag {
+  font-size: 19rpx;
+  font-weight: 600;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+}
+
+.admin-tag-live {
+  background: #D1FAE5;
+  color: #047857;
+}
+
+.admin-tag-muted {
+  background: #E2E8F0;
+  color: #475569;
+}
+
+.admin-tag-warn {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+/* ================= 打卡小队列表 ================= */
+.team-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.team-section-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.create-team-btn {
+  padding: 12rpx 24rpx;
+  border-radius: 999rpx;
+  background: #07C160;
+  color: #FFFFFF;
+  font-size: 23rpx;
+  font-weight: 700;
+  box-shadow: 0 6rpx 16rpx rgba(7, 193, 96, 0.22);
+}
+
 .empty-group-card {
   text-align: center;
   padding: 60rpx 36rpx;
@@ -204,123 +322,426 @@
   height: 84rpx;
 }
 
-/* 群切换条 */
-.group-tabs-scroll {
-  width: 100%;
-  white-space: nowrap;
-  margin-bottom: 20rpx;
-}
-
-.group-tabs-row {
-  display: inline-flex;
-  gap: 12rpx;
-  padding: 4rpx 0;
-}
-
-.group-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 12rpx 22rpx;
-  border-radius: 24rpx;
-  background: #FFFFFF;
-  border: 1rpx solid #E2E8F0;
-  color: #475569;
-  font-size: 24rpx;
-  font-weight: 600;
-}
-
-.group-pill-active {
-  background: #0F172A;
-  color: #FFFFFF;
-  border-color: #0F172A;
-}
-
-.group-pill-count {
-  font-size: 20rpx;
-  opacity: 0.72;
-}
-
-.group-pill-add {
-  border-style: dashed;
-  border-color: #07C160;
-  color: #07C160;
-  background: #ECFDF5;
-}
-
-/* 精简群动态卡片面板 */
-.dynamic-card-panel {
+.team-mini-empty {
+  padding: 28rpx 26rpx;
+  text-align: center;
   margin-bottom: 24rpx;
 }
 
-.panel-top {
+.team-mini-empty-text {
+  font-size: 24rpx;
+  color: #64748B;
+}
+
+.team-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+  margin-bottom: 28rpx;
+}
+
+.team-list-card {
+  padding: 26rpx 28rpx;
+}
+
+.team-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16rpx;
-  margin-bottom: 20rpx;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
 }
 
-.panel-title {
+.team-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+
+.team-status-badge {
+  font-size: 20rpx;
+  font-weight: 700;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.status-active {
+  background: #ECFDF5;
+  color: #059669;
+}
+
+.status-ended {
+  background: #F1F5F9;
+  color: #64748B;
+}
+
+.team-vis-pill {
+  font-size: 20rpx;
+  font-weight: 600;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #F1F5F9;
+  color: #475569;
+}
+
+.team-card-name {
   font-size: 30rpx;
   font-weight: 700;
   color: #0F172A;
 }
 
-.panel-sub {
-  font-size: 22rpx;
+.team-card-desc {
+  font-size: 23rpx;
   color: #64748B;
   margin-top: 6rpx;
+  line-height: 1.5;
 }
 
-.short-share-btn {
-  flex-shrink: 0;
-  padding: 14rpx 28rpx;
-  border-radius: 20rpx;
-  background: #07C160;
-  color: #FFFFFF;
-  font-size: 25rpx;
-  font-weight: 600;
-  box-shadow: 0 8rpx 18rpx rgba(7, 193, 96, 0.22);
+.team-card-progress {
+  margin-top: 16rpx;
 }
 
-.short-share-btn-sub {
-  background: #ECFDF5;
-  color: #07C160;
-  box-shadow: none;
+.progress-track {
+  width: 100%;
+  height: 14rpx;
+  border-radius: 999rpx;
+  background: #E2E8F0;
+  overflow: hidden;
 }
 
-.auto-sync-row {
+.progress-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, #07C160 0%, #10B981 100%);
+  transition: width 0.25s ease;
+}
+
+.team-card-stats {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid #F1F5F9;
+  gap: 12rpx;
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  color: #64748B;
 }
 
-.auto-sync-info {
-  flex: 1;
+.team-card-goal {
+  font-weight: 600;
+  color: #059669;
 }
 
-.auto-sync-title {
-  font-size: 25rpx;
+.quick-join-btn {
+  flex-shrink: 0;
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background: #07C160;
+  color: #FFFFFF;
+  font-size: 22rpx;
   font-weight: 700;
-  color: #1E293B;
 }
 
-.auto-sync-sub {
+.public-teams-wrap {
+  margin-top: 8rpx;
+}
+
+/* ================= 小队看板详情 ================= */
+.team-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.team-back-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #E2E8F0;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #334155;
+}
+
+.team-danger-link {
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #EF4444;
+  padding: 8rpx 12rpx;
+}
+
+.team-muted-link {
+  font-size: 23rpx;
+  color: #64748B;
+  padding: 8rpx 12rpx;
+}
+
+.team-hero-card {
+  margin-bottom: 20rpx;
+  padding: 28rpx;
+}
+
+.team-hero-badges {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+  margin-bottom: 12rpx;
+}
+
+.team-hero-title {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.team-hero-desc {
+  font-size: 24rpx;
+  color: #475569;
+  margin-top: 8rpx;
+  line-height: 1.5;
+}
+
+.team-hero-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 14rpx;
+  font-size: 22rpx;
+  color: #64748B;
+}
+
+.team-progress-box {
+  margin-top: 22rpx;
+  padding: 20rpx 22rpx;
+  border-radius: 22rpx;
+  background: #F8FAFC;
+  border: 1rpx solid #EEF2F6;
+}
+
+.team-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10rpx;
+}
+
+.team-progress-label {
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #334155;
+}
+
+.team-progress-pct {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #07C160;
+}
+
+.team-progress-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10rpx;
   font-size: 21rpx;
   color: #64748B;
-  margin-top: 4rpx;
 }
 
-/* 动态流 */
-.feed-header {
+.achieved-hint {
+  color: #D97706;
+  font-weight: 600;
+}
+
+.team-hero-actions {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 22rpx;
+}
+
+.team-join-btn {
+  height: 82rpx;
+  font-size: 27rpx;
+}
+
+.team-action-btn {
+  flex: 1;
+  height: 76rpx;
+  border-radius: 20rpx;
+  font-size: 25rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.team-action-primary {
+  background: #07C160;
+  color: #FFFFFF;
+  box-shadow: 0 8rpx 18rpx rgba(7, 193, 96, 0.22);
+}
+
+.team-action-secondary {
+  background: #ECFDF5;
+  color: #059669;
+  border: 1rpx solid #A7F3D0;
+}
+
+.team-action-done {
+  background: #F1F5F9;
+  color: #64748B;
+}
+
+/* 队员名单卡 */
+.roster-card {
+  margin-bottom: 24rpx;
+  padding: 26rpx 28rpx;
+}
+
+.roster-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 18rpx;
+}
+
+.roster-title {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.roster-sub {
+  font-size: 22rpx;
+  color: #059669;
+  font-weight: 600;
+}
+
+.roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.roster-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+  padding-bottom: 16rpx;
+  border-bottom: 1rpx solid #F1F5F9;
+}
+
+.roster-item:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.roster-left {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.roster-avatar {
+  width: 64rpx;
+  height: 64rpx;
+  font-size: 26rpx;
+}
+
+.roster-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.roster-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-wrap: wrap;
+}
+
+.roster-name {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.leader-badge {
+  font-size: 18rpx;
+  font-weight: 700;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.achieved-badge {
+  font-size: 18rpx;
+  font-weight: 700;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background: #ECFDF5;
+  color: #059669;
+}
+
+.roster-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 8rpx;
+}
+
+.mini-progress-track {
+  flex: 1;
+  max-width: 220rpx;
+  height: 10rpx;
+  border-radius: 999rpx;
+  background: #E2E8F0;
+  overflow: hidden;
+}
+
+.mini-progress-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: #07C160;
+}
+
+.roster-days {
+  font-size: 20rpx;
+  color: #64748B;
+  font-weight: 600;
+}
+
+.today-check-pill {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  font-weight: 700;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.pill-checked {
+  background: #ECFDF5;
+  color: #059669;
+}
+
+.pill-pending {
+  background: #F1F5F9;
+  color: #94A3B8;
+}
+
+/* ================= 动态流 ================= */
+.feed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
 }
 
 .feed-title {
@@ -337,22 +758,22 @@
 
 .empty-feed {
   text-align: center;
-  padding: 56rpx 30rpx;
+  padding: 54rpx 30rpx;
 }
 
 .empty-emoji {
-  font-size: 56rpx;
+  font-size: 58rpx;
 }
 
 .empty-title {
   font-size: 28rpx;
   font-weight: 700;
-  color: #334155;
-  margin-top: 10rpx;
+  color: #1E293B;
+  margin-top: 12rpx;
 }
 
 .empty-sub {
-  font-size: 24rpx;
+  font-size: 23rpx;
   color: #94A3B8;
   margin-top: 8rpx;
 }
@@ -364,27 +785,33 @@
   border-radius: 22rpx;
   background: #07C160;
   color: #FFFFFF;
-  font-size: 26rpx;
+  font-size: 25rpx;
   font-weight: 600;
 }
 
 .feed-list {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
+  gap: 18rpx;
+}
+
+.feed-card {
+  padding: 26rpx 28rpx;
 }
 
 .feed-user-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 16rpx;
+  gap: 14rpx;
 }
 
 .feed-user-left {
   display: flex;
   align-items: center;
   gap: 16rpx;
+  flex: 1;
+  min-width: 0;
 }
 
 .avatar {
@@ -392,7 +819,7 @@
   height: 72rpx;
   border-radius: 50%;
   color: #FFFFFF;
-  font-size: 28rpx;
+  font-size: 30rpx;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -414,10 +841,10 @@
 }
 
 .total-pill {
-  font-size: 20rpx;
-  font-weight: 700;
-  padding: 4rpx 12rpx;
-  border-radius: 10rpx;
+  font-size: 19rpx;
+  font-weight: 600;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
   background: #ECFDF5;
   color: #059669;
 }
@@ -429,17 +856,18 @@
 }
 
 .cat-badge {
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  font-size: 21rpx;
-  font-weight: 600;
   flex-shrink: 0;
+  font-size: 20rpx;
+  font-weight: 600;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
 }
 
 .feed-content-box {
-  background: #F8FAFC;
-  border-radius: 22rpx;
+  margin-top: 18rpx;
   padding: 18rpx 20rpx;
+  border-radius: 20rpx;
+  background: #F8FAFC;
   border: 1rpx solid #EEF2F6;
 }
 
@@ -448,10 +876,11 @@
   align-items: center;
   gap: 10rpx;
   margin-bottom: 8rpx;
+  flex-wrap: wrap;
 }
 
 .feed-plan-name {
-  font-size: 26rpx;
+  font-size: 25rpx;
   font-weight: 700;
   color: #1E293B;
 }
@@ -524,7 +953,7 @@
   border: 1rpx solid #FECDD3;
 }
 
-/* 新建群弹窗 */
+/* ================= 弹窗表单（发起小队 + 官方群二维码） ================= */
 .form-block {
   margin-bottom: 24rpx;
 }
@@ -536,13 +965,188 @@
   margin-bottom: 12rpx;
 }
 
+.form-sub-hint {
+  font-size: 21rpx;
+  color: #94A3B8;
+}
+
 .text-input {
   width: 100%;
   height: 84rpx;
-  border-radius: 22rpx;
+  border-radius: 20rpx;
   border: 2rpx solid #E2E8F0;
   background: #F8FAFC;
-  padding: 0 24rpx;
+  padding: 0 22rpx;
   font-size: 26rpx;
   color: #0F172A;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10rpx;
+}
+
+.preset-chip {
+  padding: 16rpx 8rpx;
+  border-radius: 18rpx;
+  text-align: center;
+  font-size: 23rpx;
+  font-weight: 600;
+  background: #F1F5F9;
+  color: #475569;
+  border: 2rpx solid transparent;
+}
+
+.preset-chip-active {
+  background: #ECFDF5;
+  color: #059669;
+  border-color: #07C160;
+}
+
+.target-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 22rpx;
+  background: #F8FAFC;
+  border: 1rpx solid #EEF2F6;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.stepper-btn {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 16rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #CBD5E1;
+  color: #0F172A;
+  font-size: 32rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stepper-val {
+  min-width: 84rpx;
+  text-align: center;
+  font-size: 27rpx;
+  font-weight: 800;
+  color: #07C160;
+}
+
+.public-switch-row,
+.admin-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 22rpx;
+  background: #F8FAFC;
+  border: 1rpx solid #EEF2F6;
+}
+
+.public-switch-info {
+  flex: 1;
+}
+
+.public-switch-title {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #1E293B;
+}
+
+.public-switch-sub {
+  font-size: 21rpx;
+  color: #64748B;
+  margin-top: 4rpx;
+}
+
+/* 官方群二维码弹窗 */
+.qr-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 26rpx 20rpx;
+  border-radius: 26rpx;
+  background: #F8FAFC;
+  border: 1rpx solid #E2E8F0;
+  margin-bottom: 24rpx;
+}
+
+.official-qr-img {
+  width: 420rpx;
+  height: 420rpx;
+  border-radius: 20rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #E2E8F0;
+}
+
+.qr-expire-pill {
+  margin-top: 16rpx;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: #FEF3C7;
+  color: #B45309;
+  font-size: 21rpx;
+  font-weight: 600;
+}
+
+.qr-tip {
+  margin-top: 14rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #1E293B;
+  text-align: center;
+}
+
+.qr-sub-tip {
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  color: #64748B;
+  text-align: center;
+}
+
+.qr-empty-box {
+  text-align: center;
+  padding: 36rpx 16rpx;
+}
+
+.admin-panel {
+  border-top: 2rpx dashed #CBD5E1;
+  padding-top: 24rpx;
+}
+
+.admin-panel-title {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #0F172A;
+  margin-bottom: 16rpx;
+}
+
+.admin-upload-btn {
+  margin-top: 18rpx;
+  height: 82rpx;
+  border-radius: 22rpx;
+  background: #07C160;
+  color: #FFFFFF;
+  font-size: 26rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8rpx 20rpx rgba(7, 193, 96, 0.22);
+}
+
+.admin-save-btn {
+  margin-top: 4rpx;
 }

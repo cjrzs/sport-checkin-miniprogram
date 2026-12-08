@@ -10,7 +10,8 @@ App({
     incomingGroupId: '',
     incomingActivityId: '',
     incomingShareTicket: '',
-    incomingShareCard: null
+    incomingShareCard: null,
+    incomingTeamId: ''
   },
 
   onLaunch(options) {
@@ -52,6 +53,10 @@ App({
         activityId: query.activityId || '',
         roomLimit: Number(query.roomLimit) || 50
       });
+    }
+
+    if (query.teamId) {
+      this.globalData.incomingTeamId = shareUtil.safeDecode(query.teamId);
     }
 
     const incomingCard = shareUtil.parseIncomingShareCard(query);

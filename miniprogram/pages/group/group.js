@@ -7,6 +7,13 @@ const { CATEGORIES, getCategory, getMoodLabel } = require('../../utils/constants
 
 const AVATAR_COLORS = ['#07C160', '#F59E0B', '#0EA5E9', '#6366F1', '#EC4899', '#14B8A6', '#F97316'];
 
+const DURATION_PRESETS = [
+  { days: 7, defaultTarget: 5, label: '7天冲刺' },
+  { days: 14, defaultTarget: 10, label: '14天养成' },
+  { days: 21, defaultTarget: 15, label: '21天习惯' },
+  { days: 30, defaultTarget: 20, label: '30天挑战' }
+];
+
 function pickAvatarColor(seed) {
   const s = String(seed || '');
   let sum = 0;
@@ -14,6 +21,20 @@ function pickAvatarColor(seed) {
     sum += s.charCodeAt(i);
   }
   return AVATAR_COLORS[sum % AVATAR_COLORS.length];
+}
+
+function getTeamCategoryMeta(categoryId) {
+  if (!categoryId || categoryId === 'all') {
+    return { id: 'all', name: '不限项目', emoji: '✨', cls: 'cat-free' };
+  }
+  return getCategory(categoryId);
+}
+
+function formatShortRange(startDate, endDate) {
+  const s = String(startDate || '').slice(5);
+  const e = String(endDate || '').slice(5);
+  if (s && e) return `${s} ~ ${e}`;
+  return s || e || '';
 }
 
 function decorateFeedItems(rawList, todayKey) {
@@ -34,46 +55,103 @@ function decorateFeedItems(rawList, todayKey) {
   });
 }
 
+function decorateTeam(team) {
+  if (!team) return null;
+  const cat = getTeamCategoryMeta(team.categoryId);
+  let statusText = `进行中 · 第 ${team.currentDayIndex || 1}/${team.durationDays || 7} 天`;
+  if (team.status === 'ended') {
+    statusText = '挑战已收官';
+  } else if (team.status === 'upcoming') {
+    statusText = '即将开始';
+  }
+  return {
+    ...team,
+    catName: cat.name,
+    catEmoji: cat.emoji,
+    catCls: cat.cls,
+    dateRange: formatShortRange(team.startDate, team.endDate),
+    statusText
+  };
+}
+
+function decorateTeamMembers(rawMembers) {
+  return (rawMembers || []).map(member => ({
+    ...member,
+    avatarColor: pickAvatarColor(member.openid || member.userName)
+  }));
+}
+
+function buildOfficialQrUrl(qrUrl) {
+  if (!qrUrl) return '';
+  if (/^https?:\/\//i.test(qrUrl)) return qrUrl;
+  return `${api.getApiBaseUrl()}${qrUrl}`;
+}
+
 Page({
   data: {
-    activeMode: 'public', // 默认显示「公开广场」，无需加群即可看到所有人
+    activeMode: 'public', // 'public' (打卡广场) | 'team' (打卡小队)
     categories: CATEGORIES,
+    teamCategoryOptions: [{ id: 'all', name: '不限项目', emoji: '✨', cls: 'cat-free' }].concat(CATEGORIES),
+    durationPresets: DURATION_PRESETS,
+
+    // 打卡广场
     publicCategory: 'all',
     loadingFeed: false,
-
-    // 公开广场数据（来自 PostgreSQL）
     todayUsersCount: 0,
     todayCheckinsCount: 0,
     publicFeed: [],
-
-    // 群打卡圈数据（保留方案 1 动态卡片能力）
-    groups: [],
-    currentGroup: null,
-    autoSyncGroupCard: true,
-    groupFeed: [],
-    sharePayload: null,
     sharedCard: null,
 
-    // 新建群弹窗
-    showCreateGroupModal: false,
-    newGroupName: '',
-    newGroupLimit: '30'
+    // 官方运动打卡群（数据库动态管理）
+    officialGroup: {
+      enabled: false,
+      isAdmin: false,
+      title: '官方运动打卡群',
+      subtitle: '加入官方微信群，找运动搭子互相监督',
+      notice: '长按下方二维码识别入群，如二维码过期请联系群主更新',
+      expireDate: '',
+      hasQr: false,
+      qrUrl: ''
+    },
+    officialQrFullUrl: '',
+    showOfficialModal: false,
+    adminTitleDraft: '',
+    adminSubtitleDraft: '',
+    adminNoticeDraft: '',
+    adminExpireDraft: '',
+    uploadingOfficialQr: false,
+
+    // 打卡小队 / 挑战赛
+    loadingTeams: false,
+    myTeams: [],
+    publicTeams: [],
+    activeTeamId: '',
+    activeTeam: null,
+    teamMembers: [],
+    teamFeed: [],
+    loadingTeamDetail: false,
+
+    // 发起小队弹窗
+    showCreateTeamModal: false,
+    newTeamName: '',
+    newTeamDesc: '',
+    newTeamCategoryId: 'all',
+    newTeamDuration: 7,
+    newTeamTarget: 5,
+    newTeamIsPublic: true,
+    newTeamMaxMembers: '30'
   },
 
   onLoad(options) {
-    if (options && options.groupId) {
-      storage.bindIncomingGroupCard({
-        groupId: shareUtil.safeDecode(options.groupId),
-        groupName: options.groupName ? shareUtil.safeDecode(options.groupName) : '',
-        activityId: options.activityId ? shareUtil.safeDecode(options.activityId) : '',
-        roomLimit: Number(options.roomLimit) || 50
-      });
-      this.setData({ activeMode: 'group' });
-    } else if (options && options.tab === 'group') {
-      this.setData({ activeMode: 'group' });
+    const opts = options || {};
+    if (opts.teamId) {
+      const tid = shareUtil.safeDecode(opts.teamId);
+      this.setData({ activeMode: 'team', activeTeamId: tid });
+    } else if (opts.tab === 'team' || opts.tab === 'group' || opts.groupId) {
+      this.setData({ activeMode: 'team' });
     }
 
-    const incomingCard = shareUtil.parseIncomingShareCard(options);
+    const incomingCard = shareUtil.parseIncomingShareCard(opts);
     if (incomingCard) {
       this.setData({ sharedCard: incomingCard });
       const app = typeof getApp === 'function' ? getApp() : null;
@@ -85,9 +163,16 @@ Page({
 
   onShow() {
     const app = typeof getApp === 'function' ? getApp() : null;
-    if (app && app.globalData && app.globalData.incomingShareCard) {
-      this.setData({ sharedCard: app.globalData.incomingShareCard });
-      app.globalData.incomingShareCard = null;
+    if (app && app.globalData) {
+      if (app.globalData.incomingShareCard) {
+        this.setData({ sharedCard: app.globalData.incomingShareCard });
+        app.globalData.incomingShareCard = null;
+      }
+      if (app.globalData.incomingTeamId) {
+        const tid = app.globalData.incomingTeamId;
+        app.globalData.incomingTeamId = '';
+        this.setData({ activeMode: 'team', activeTeamId: tid });
+      }
     }
     this.refreshAll();
   },
@@ -105,7 +190,7 @@ Page({
     if (this.data.activeMode === 'public') {
       await this.loadPublicFeed();
     } else {
-      await this.loadGroupView();
+      await this.loadTeamTab();
     }
   },
 
@@ -118,6 +203,7 @@ Page({
     this.refreshAll();
   },
 
+  // ================= 打卡广场 =================
   selectPublicCategory(e) {
     this.setData({ publicCategory: e.currentTarget.dataset.cat });
     this.loadPublicFeed();
@@ -143,89 +229,435 @@ Page({
         return;
       }
     } catch (err) {
-      console.warn('[律动打卡] 加载公开广场失败:', err.message);
+      console.warn('[律动打卡] 加载打卡广场失败:', err.message);
     }
     this.setData({ loadingFeed: false });
   },
 
-  async loadGroupView() {
-    const state = storage.loadState();
-    const todayKey = dateUtil.getTodayKey();
-    const group = storage.getBoundGroup(state);
-
-    if (!group) {
-      this.setData({
-        groups: [],
-        currentGroup: null,
-        groupFeed: [],
-        sharePayload: null
-      });
-      return;
+  // ================= 打卡小队 & 官方群 =================
+  async loadTeamTab() {
+    const tasks = [this.loadOfficialGroup(), this.loadTeamsList()];
+    if (this.data.activeTeamId) {
+      tasks.push(this.loadTeamDetail(this.data.activeTeamId));
     }
+    await Promise.all(tasks);
+  },
 
-    const currentGroup = {
-      id: group.id,
-      name: group.name,
-      roomLimit: group.roomLimit || 50,
-      memberCount: (group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.memberCount) || 0,
-      sentToday: Boolean(group.dailyCard && group.dailyCard.dateKey === todayKey && group.dailyCard.sentToday),
-      activityId: (group.dailyCard && group.dailyCard.activityId) || ''
-    };
-
-    this.setData({
-      groups: state.groups,
-      currentGroup,
-      autoSyncGroupCard: state.autoSyncGroupCard
-    });
-
+  async loadOfficialGroup() {
     try {
       const openid = await api.ensureOpenid();
-      const res = await api.fetchGroupFeed({
-        groupId: group.id,
-        dateKey: todayKey,
-        openid
-      });
+      const res = await api.fetchOfficialGroup(openid);
       if (res && res.ok) {
-        const updatedGroup = { ...currentGroup };
-        if (res.card) {
-          updatedGroup.memberCount = Number(res.card.memberCount || 0);
-          updatedGroup.roomLimit = Number(res.card.roomLimit || updatedGroup.roomLimit);
-          if (res.card.activityId) updatedGroup.activityId = res.card.activityId;
-        }
-        this.setData({
-          currentGroup: updatedGroup,
-          groupFeed: decorateFeedItems(res.feed, todayKey)
+        this.applyOfficialGroupData(res);
+      }
+    } catch (err) {
+      console.warn('[律动打卡] 加载官方群配置失败:', err.message);
+    }
+  },
+
+  applyOfficialGroupData(res) {
+    const officialGroup = {
+      enabled: Boolean(res.enabled),
+      isAdmin: Boolean(res.isAdmin),
+      title: res.title || '官方运动打卡群',
+      subtitle: res.subtitle || '加入官方微信群，找运动搭子互相监督',
+      notice: res.notice || '长按下方二维码识别入群，如二维码过期请联系群主更新',
+      expireDate: res.expireDate || '',
+      hasQr: Boolean(res.hasQr),
+      qrUrl: res.qrUrl || ''
+    };
+    this.setData({
+      officialGroup,
+      officialQrFullUrl: buildOfficialQrUrl(officialGroup.qrUrl),
+      adminTitleDraft: officialGroup.title,
+      adminSubtitleDraft: officialGroup.subtitle,
+      adminNoticeDraft: officialGroup.notice,
+      adminExpireDraft: officialGroup.expireDate
+    });
+  },
+
+  openOfficialModal() {
+    const og = this.data.officialGroup;
+    this.setData({
+      showOfficialModal: true,
+      adminTitleDraft: og.title,
+      adminSubtitleDraft: og.subtitle,
+      adminNoticeDraft: og.notice,
+      adminExpireDraft: og.expireDate
+    });
+  },
+
+  closeOfficialModal() {
+    this.setData({ showOfficialModal: false });
+  },
+
+  previewOfficialQr() {
+    const url = this.data.officialQrFullUrl;
+    if (!url) return;
+    wx.previewImage({
+      urls: [url],
+      current: url
+    });
+  },
+
+  onAdminTitleInput(e) {
+    this.setData({ adminTitleDraft: e.detail.value });
+  },
+
+  onAdminSubtitleInput(e) {
+    this.setData({ adminSubtitleDraft: e.detail.value });
+  },
+
+  onAdminNoticeInput(e) {
+    this.setData({ adminNoticeDraft: e.detail.value });
+  },
+
+  onAdminExpireInput(e) {
+    this.setData({ adminExpireDraft: e.detail.value });
+  },
+
+  async toggleOfficialGroupEnabled(e) {
+    const enabled = Boolean(e.detail.value);
+    const openid = await api.ensureOpenid();
+    if (!openid) return;
+    try {
+      const res = await api.updateOfficialGroupConfig({ openid, enabled });
+      if (res && res.ok) {
+        this.applyOfficialGroupData(res);
+        wx.showToast({
+          title: enabled ? '已对所有用户显示' : '已隐藏官方群入口',
+          icon: 'none'
         });
       }
     } catch (err) {
-      console.warn('[律动打卡] 加载群动态失败:', err.message);
+      wx.showToast({ title: err.message || '切换失败', icon: 'none' });
+      this.loadOfficialGroup();
     }
-
-    const sharePayload = await storage.prepareGroupDynamicShare(group.id);
-    this.setData({ sharePayload });
   },
 
-  selectGroup(e) {
-    const groupId = e.currentTarget.dataset.id;
-    const state = storage.loadState();
-    state.selectedGroupId = groupId;
-    storage.saveState(state);
-    storage.pushProfileToServer(state, { includePlans: false, includeOther: true });
-    this.loadGroupView();
+  async saveOfficialGroupText() {
+    const openid = await api.ensureOpenid();
+    if (!openid) return;
+    const title = (this.data.adminTitleDraft || '').trim();
+    if (!title) {
+      wx.showToast({ title: '请输入群名称', icon: 'none' });
+      return;
+    }
+    wx.showLoading({ title: '保存中...' });
+    try {
+      const res = await api.updateOfficialGroupConfig({
+        openid,
+        title,
+        subtitle: (this.data.adminSubtitleDraft || '').trim(),
+        notice: (this.data.adminNoticeDraft || '').trim(),
+        expireDate: (this.data.adminExpireDraft || '').trim()
+      });
+      wx.hideLoading();
+      if (res && res.ok) {
+        this.applyOfficialGroupData(res);
+        wx.showToast({ title: '已保存配置', icon: 'success' });
+      }
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '保存失败', icon: 'none' });
+    }
   },
 
-  toggleAutoSync(e) {
-    const state = storage.loadState();
-    state.autoSyncGroupCard = Boolean(e.detail.value);
-    storage.saveState(state);
-    storage.pushProfileToServer(state, { includePlans: false, includeOther: true });
-    this.setData({ autoSyncGroupCard: state.autoSyncGroupCard });
-    wx.showToast({
-      title: state.autoSyncGroupCard ? '已开启打卡自动刷新群卡' : '已关闭自动同步',
-      icon: 'none'
+  chooseAndUploadOfficialQr() {
+    if (this.data.uploadingOfficialQr) return;
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
+      sizeType: ['compressed'],
+      success: async (mediaRes) => {
+        const file = mediaRes && mediaRes.tempFiles && mediaRes.tempFiles[0];
+        if (!file || !file.tempFilePath) return;
+        if (file.size && file.size > 2 * 1024 * 1024) {
+          wx.showToast({ title: '图片超过2MB，请截图裁剪后重试', icon: 'none' });
+          return;
+        }
+        const openid = await api.ensureOpenid();
+        if (!openid) {
+          wx.showToast({ title: '登录状态异常，请稍后重试', icon: 'none' });
+          return;
+        }
+        this.setData({ uploadingOfficialQr: true });
+        wx.showLoading({ title: '上传二维码...' });
+        try {
+          const fs = wx.getFileSystemManager();
+          const imageBase64 = await new Promise((resolve, reject) => {
+            fs.readFile({
+              filePath: file.tempFilePath,
+              encoding: 'base64',
+              success: r => resolve(r.data),
+              fail: err => reject(new Error((err && err.errMsg) || '读取图片失败'))
+            });
+          });
+          const res = await api.uploadOfficialGroupQr({
+            openid,
+            imageBase64,
+            expireDate: (this.data.adminExpireDraft || '').trim(),
+            autoEnable: !this.data.officialGroup.hasQr
+          });
+          wx.hideLoading();
+          this.setData({ uploadingOfficialQr: false });
+          if (res && res.ok) {
+            this.applyOfficialGroupData(res);
+            wx.showToast({ title: '群二维码已更新', icon: 'success' });
+          }
+        } catch (err) {
+          wx.hideLoading();
+          this.setData({ uploadingOfficialQr: false });
+          wx.showToast({ title: err.message || '上传失败', icon: 'none' });
+        }
+      }
     });
   },
 
+  async loadTeamsList() {
+    const todayKey = dateUtil.getTodayKey();
+    this.setData({ loadingTeams: true });
+    try {
+      const openid = await api.ensureOpenid();
+      const res = await api.fetchTeams({ openid, dateKey: todayKey });
+      if (res && res.ok) {
+        this.setData({
+          myTeams: (res.myTeams || []).map(decorateTeam),
+          publicTeams: (res.publicTeams || []).map(decorateTeam),
+          loadingTeams: false
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('[律动打卡] 加载打卡小队列表失败:', err.message);
+    }
+    this.setData({ loadingTeams: false });
+  },
+
+  async loadTeamDetail(teamId) {
+    if (!teamId) return;
+    const todayKey = dateUtil.getTodayKey();
+    this.setData({ loadingTeamDetail: true });
+    try {
+      const openid = await api.ensureOpenid();
+      const res = await api.fetchTeamDetail(teamId, { openid, dateKey: todayKey });
+      if (res && res.ok) {
+        this.setData({
+          activeTeamId: teamId,
+          activeTeam: decorateTeam(res.team),
+          teamMembers: decorateTeamMembers(res.members),
+          teamFeed: decorateFeedItems(res.feed, todayKey),
+          loadingTeamDetail: false
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('[律动打卡] 加载小队看板失败:', err.message);
+      wx.showToast({ title: err.message || '小队不存在或已解散', icon: 'none' });
+      this.setData({
+        activeTeamId: '',
+        activeTeam: null,
+        teamMembers: [],
+        teamFeed: [],
+        loadingTeamDetail: false
+      });
+      return;
+    }
+    this.setData({ loadingTeamDetail: false });
+  },
+
+  openTeamDetail(e) {
+    const teamId = e.currentTarget.dataset.id;
+    if (!teamId) return;
+    this.setData({ activeTeamId: teamId });
+    this.loadTeamDetail(teamId);
+  },
+
+  backToTeamList() {
+    this.setData({
+      activeTeamId: '',
+      activeTeam: null,
+      teamMembers: [],
+      teamFeed: []
+    });
+    this.loadTeamsList();
+  },
+
+  async joinTeamById(teamId, openDashboard) {
+    if (!teamId) return;
+    const openid = await api.ensureOpenid();
+    if (!openid) {
+      wx.showToast({ title: '请稍后重试', icon: 'none' });
+      return;
+    }
+    wx.showLoading({ title: '加入小队...' });
+    try {
+      const res = await api.joinTeam(teamId, openid);
+      wx.hideLoading();
+      if (res && res.ok) {
+        wx.showToast({
+          title: res.alreadyMember ? '你已在小队中' : '加入小队成功！',
+          icon: 'success'
+        });
+        await this.loadTeamsList();
+        if (openDashboard || this.data.activeTeamId === teamId) {
+          await this.loadTeamDetail(teamId);
+        }
+      }
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '加入失败', icon: 'none' });
+    }
+  },
+
+  quickJoinTeam(e) {
+    const teamId = e.currentTarget.dataset.id;
+    this.joinTeamById(teamId, true);
+  },
+
+  joinCurrentTeam() {
+    if (!this.data.activeTeam) return;
+    this.joinTeamById(this.data.activeTeam.id, true);
+  },
+
+  confirmLeaveTeam() {
+    const team = this.data.activeTeam;
+    if (!team) return;
+    wx.showModal({
+      title: '退出小队',
+      content: `确定要退出「${team.name}」吗？你的个人打卡记录不会受影响。`,
+      confirmColor: '#EF4444',
+      success: async (res) => {
+        if (!res.confirm) return;
+        const openid = await api.ensureOpenid();
+        if (!openid) return;
+        try {
+          await api.leaveTeam(team.id, openid);
+          wx.showToast({ title: '已退出小队', icon: 'none' });
+          this.backToTeamList();
+        } catch (err) {
+          wx.showToast({ title: err.message || '退出失败', icon: 'none' });
+        }
+      }
+    });
+  },
+
+  confirmDeleteTeam() {
+    const team = this.data.activeTeam;
+    if (!team) return;
+    wx.showModal({
+      title: '解散小队',
+      content: `确定解散「${team.name}」吗？解散后小队看板将删除（队员个人打卡记录保留）。`,
+      confirmColor: '#EF4444',
+      success: async (res) => {
+        if (!res.confirm) return;
+        const openid = await api.ensureOpenid();
+        if (!openid) return;
+        try {
+          await api.deleteTeam(team.id, openid);
+          wx.showToast({ title: '已解散小队', icon: 'none' });
+          this.backToTeamList();
+        } catch (err) {
+          wx.showToast({ title: err.message || '解散失败', icon: 'none' });
+        }
+      }
+    });
+  },
+
+  // ================= 发起小队弹窗 =================
+  openCreateTeamModal() {
+    this.setData({
+      showCreateTeamModal: true,
+      newTeamName: '',
+      newTeamDesc: '',
+      newTeamCategoryId: 'all',
+      newTeamDuration: 7,
+      newTeamTarget: 5,
+      newTeamIsPublic: true,
+      newTeamMaxMembers: '30'
+    });
+  },
+
+  closeCreateTeamModal() {
+    this.setData({ showCreateTeamModal: false });
+  },
+
+  onNewTeamNameInput(e) {
+    this.setData({ newTeamName: e.detail.value });
+  },
+
+  onNewTeamDescInput(e) {
+    this.setData({ newTeamDesc: e.detail.value });
+  },
+
+  selectNewTeamDuration(e) {
+    const days = Number(e.currentTarget.dataset.days) || 7;
+    const preset = DURATION_PRESETS.find(p => p.days === days);
+    this.setData({
+      newTeamDuration: days,
+      newTeamTarget: preset ? preset.defaultTarget : Math.min(days, this.data.newTeamTarget)
+    });
+  },
+
+  stepNewTeamTarget(e) {
+    const delta = Number(e.currentTarget.dataset.delta) || 0;
+    const next = Math.max(1, Math.min(this.data.newTeamDuration, this.data.newTeamTarget + delta));
+    this.setData({ newTeamTarget: next });
+  },
+
+  selectNewTeamCategory(e) {
+    this.setData({ newTeamCategoryId: e.currentTarget.dataset.id || 'all' });
+  },
+
+  onNewTeamPublicChange(e) {
+    this.setData({ newTeamIsPublic: Boolean(e.detail.value) });
+  },
+
+  onNewTeamMaxInput(e) {
+    this.setData({ newTeamMaxMembers: e.detail.value });
+  },
+
+  async confirmCreateTeam() {
+    const name = (this.data.newTeamName || '').trim();
+    if (!name) {
+      wx.showToast({ title: '请输入小队名称', icon: 'none' });
+      return;
+    }
+    const openid = await api.ensureOpenid();
+    if (!openid) {
+      wx.showToast({ title: '请稍后重试', icon: 'none' });
+      return;
+    }
+
+    const maxMembers = Math.max(2, Math.min(100, Number(this.data.newTeamMaxMembers) || 30));
+    wx.showLoading({ title: '创建小队...' });
+    try {
+      const res = await api.createTeam({
+        openid,
+        name,
+        description: (this.data.newTeamDesc || '').trim(),
+        categoryId: this.data.newTeamCategoryId,
+        durationDays: this.data.newTeamDuration,
+        targetDays: this.data.newTeamTarget,
+        isPublic: this.data.newTeamIsPublic,
+        maxMembers,
+        startDate: dateUtil.getTodayKey()
+      });
+      wx.hideLoading();
+      if (res && res.ok && res.team) {
+        this.setData({ showCreateTeamModal: false });
+        wx.showToast({ title: '小队创建成功！', icon: 'success' });
+        await this.loadTeamsList();
+        await this.loadTeamDetail(res.team.id);
+      }
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: err.message || '创建失败', icon: 'none' });
+    }
+  },
+
+  // ================= 点赞与跳转 =================
   async toggleLike(e) {
     const checkinId = e.currentTarget.dataset.id;
     const source = e.currentTarget.dataset.source;
@@ -238,9 +670,9 @@ Page({
     try {
       const res = await api.toggleCheckinLike(checkinId, openid);
       if (res && res.ok) {
-        const key = source === 'group' ? 'groupFeed' : 'publicFeed';
-        const updated = this.data[key].map(item =>
-          item.id === String(checkinId)
+        const key = source === 'team' ? 'teamFeed' : 'publicFeed';
+        const updated = (this.data[key] || []).map(item =>
+          String(item.id) === String(checkinId)
             ? { ...item, liked: res.liked, likes: res.likes }
             : item
         );
@@ -258,61 +690,35 @@ Page({
     wx.switchTab({ url: '/pages/today/today' });
   },
 
-  openCreateGroupModal() {
-    this.setData({
-      showCreateGroupModal: true,
-      newGroupName: '',
-      newGroupLimit: '30'
-    });
-  },
-
-  closeCreateGroupModal() {
-    this.setData({ showCreateGroupModal: false });
-  },
-
-  onNewGroupNameInput(e) {
-    this.setData({ newGroupName: e.detail.value });
-  },
-
-  onNewGroupLimitInput(e) {
-    this.setData({ newGroupLimit: e.detail.value });
-  },
-
-  async confirmCreateGroup() {
-    const name = (this.data.newGroupName || '').trim();
-    if (!name) {
-      wx.showToast({ title: '请输入群名称', icon: 'none' });
-      return;
-    }
-    wx.showLoading({ title: '绑定中...' });
-    try {
-      await storage.createGroup(name, this.data.newGroupLimit);
-      wx.hideLoading();
-      this.setData({ showCreateGroupModal: false, activeMode: 'group' });
-      this.loadGroupView();
-      wx.showToast({ title: '已绑定为默认群', icon: 'success' });
-    } catch (err) {
-      wx.hideLoading();
-      wx.showToast({ title: err.message || '绑定失败', icon: 'none' });
-    }
-  },
-
+  // ================= 微信分享（打卡记录 / 小队邀请） =================
   onShareAppMessage(res) {
     const state = storage.loadState();
     const todayKey = dateUtil.getTodayKey();
     const totalStats = dateUtil.calculateTotalStats(state.checkinDates);
-    const payload = this.data.sharePayload;
-    const group = (payload && payload.group) || this.data.currentGroup;
-    const isPublicMode = !group || this.data.activeMode === 'public';
-
+    const userName = (state.user && state.user.name) || '';
     const ds = (res && res.from === 'button' && res.target && res.target.dataset) || {};
+
+    if (ds.shareType === 'team' && this.data.activeTeam) {
+      return shareUtil.buildTeamSharePayload({
+        team: this.data.activeTeam,
+        userName
+      });
+    }
+
+    if (this.data.activeMode === 'team' && this.data.activeTeam && ds.shareType !== 'feed') {
+      return shareUtil.buildTeamSharePayload({
+        team: this.data.activeTeam,
+        userName
+      });
+    }
+
     let shareRecord = null;
-    let shareUserName = (state.user && state.user.name) || '';
+    let shareUserName = userName;
     let shareTotalDays = totalStats.totalDays;
     let shareDateKey = todayKey;
 
     if (ds.shareType === 'feed' && ds.id) {
-      const list = ds.source === 'group' ? this.data.groupFeed : this.data.publicFeed;
+      const list = ds.source === 'team' ? this.data.teamFeed : this.data.publicFeed;
       const matched = (list || []).find(item => String(item.id) === String(ds.id));
       if (matched) {
         shareRecord = {
@@ -331,44 +737,13 @@ Page({
       shareRecord = shareUtil.extractLatestTodayCheckin(state);
     }
 
-    if (!shareRecord) {
-      const openid = api.getCachedOpenid();
-      const feedCandidates = isPublicMode ? this.data.publicFeed : this.data.groupFeed;
-      const myTodayItem = (feedCandidates || []).find(
-        item => item && item.dateKey === todayKey && openid && item.openid === openid
-      );
-      if (myTodayItem) {
-        shareRecord = {
-          categoryId: myTodayItem.categoryId,
-          planName: myTodayItem.planName,
-          actualText: myTodayItem.actualText,
-          mood: myTodayItem.mood
-        };
-      }
-    }
-
-    const activityId = (!isPublicMode && group)
-      ? ((payload && payload.activityId) || group.activityId || '')
-      : '';
-    const roomLimit = (!isPublicMode && group) ? (group.roomLimit || 50) : 50;
-
-    if (!isPublicMode && group) {
-      storage.markDailyCardSent(group.id);
-      setTimeout(() => {
-        this.loadGroupView();
-      }, 500);
-    }
-
     return shareUtil.buildSharePayload({
       record: shareRecord,
       totalDays: shareTotalDays,
       userName: shareUserName,
-      group,
-      activityId,
-      roomLimit,
       dateKey: shareDateKey,
       todayKey,
-      isPublicMode
+      isPublicMode: true
     });
   }
 });
