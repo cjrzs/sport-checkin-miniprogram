@@ -3,7 +3,7 @@ const storage = require('../../utils/storage');
 const api = require('../../utils/api');
 const dateUtil = require('../../utils/date');
 const shareUtil = require('../../utils/share');
-const { CATEGORIES, getCategory } = require('../../utils/constants');
+const { CATEGORIES, getCategory, getMoodLabel } = require('../../utils/constants');
 
 const AVATAR_COLORS = ['#07C160', '#F59E0B', '#0EA5E9', '#6366F1', '#EC4899', '#14B8A6', '#F97316'];
 
@@ -27,6 +27,7 @@ function decorateFeedItems(rawList, todayKey) {
       catName: cat.name,
       catEmoji: cat.emoji,
       catCls: cat.cls,
+      moodLabel: getMoodLabel(item.mood),
       avatarColor: pickAvatarColor(item.openid || item.userName),
       displayTime: `${datePart} ${item.time || ''}`.trim()
     };

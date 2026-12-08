@@ -478,12 +478,20 @@
   justify-content: space-between;
 }
 
-.feed-mood {
-  font-size: 22rpx;
-  color: #94A3B8;
+.feed-mood-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 21rpx;
+  font-weight: 500;
+  color: #475569;
+  background: #F8FAFC;
+  border: 1rpx solid #E2E8F0;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
 }
 
 .feed-bottom-actions {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 12rpx;

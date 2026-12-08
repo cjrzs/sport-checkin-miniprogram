@@ -116,7 +116,7 @@
         </view>
 
         <view class="feed-bottom-row">
-          <text class="feed-mood">状态：{{item.mood}}</text>
+          <text wx:if="{{item.moodLabel}}" class="feed-mood-pill">{{item.moodLabel}}</text>
           <view class="feed-bottom-actions">
             <button
               open-type="share"
@@ -235,7 +235,7 @@
           </view>
 
           <view class="feed-bottom-row">
-            <text class="feed-mood">状态：{{item.mood}}</text>
+            <text wx:if="{{item.moodLabel}}" class="feed-mood-pill">{{item.moodLabel}}</text>
             <view class="feed-bottom-actions">
               <button
                 open-type="share"
