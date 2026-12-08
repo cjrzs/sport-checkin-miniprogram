@@ -85,7 +85,7 @@ Page({
     if (!plan) return;
     plan.active = Boolean(e.detail.value);
     storage.saveState(state);
-    storage.pushProfileToServer(state);
+    storage.pushProfileToServer(state, { includePlans: true, includeOther: false });
     this.refreshPlans();
     wx.showToast({
       title: plan.active ? `已启用「${plan.name}」` : `已暂停「${plan.name}」`,
@@ -101,7 +101,7 @@ Page({
     plan.forToday = true;
     plan.active = true;
     storage.saveState(state);
-    storage.pushProfileToServer(state);
+    storage.pushProfileToServer(state, { includePlans: true, includeOther: false });
     this.refreshPlans();
     wx.showToast({ title: '已加入今日打卡', icon: 'success' });
   },
@@ -121,7 +121,11 @@ Page({
         const latest = storage.loadState();
         latest.plans = latest.plans.filter(p => p.id !== planId);
         storage.saveState(latest);
-        storage.pushProfileToServer(latest);
+        storage.pushProfileToServer(latest, {
+          includePlans: true,
+          includeOther: false,
+          allowClearPlans: latest.plans.length === 0
+        });
         this.refreshPlans();
         wx.showToast({ title: '已删除计划', icon: 'none' });
       }
@@ -269,7 +273,7 @@ Page({
     const state = storage.loadState();
     state.plans.unshift(newPlan);
     storage.saveState(state);
-    storage.pushProfileToServer(state);
+    storage.pushProfileToServer(state, { includePlans: true, includeOther: false });
 
     this.setData({ showCreateModal: false });
     this.refreshPlans();

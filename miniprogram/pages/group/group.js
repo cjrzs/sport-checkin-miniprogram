@@ -209,7 +209,7 @@ Page({
     const state = storage.loadState();
     state.selectedGroupId = groupId;
     storage.saveState(state);
-    storage.pushProfileToServer(state);
+    storage.pushProfileToServer(state, { includePlans: false, includeOther: true });
     this.loadGroupView();
   },
 
@@ -217,7 +217,7 @@ Page({
     const state = storage.loadState();
     state.autoSyncGroupCard = Boolean(e.detail.value);
     storage.saveState(state);
-    storage.pushProfileToServer(state);
+    storage.pushProfileToServer(state, { includePlans: false, includeOther: true });
     this.setData({ autoSyncGroupCard: state.autoSyncGroupCard });
     wx.showToast({
       title: state.autoSyncGroupCard ? '已开启打卡自动刷新群卡' : '已关闭自动同步',

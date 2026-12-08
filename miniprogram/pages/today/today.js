@@ -399,7 +399,7 @@ Page({
           mood: '状态爆棚'
         };
         storage.saveState(latest);
-        storage.pushProfileToServer(latest);
+        storage.pushProfileToServer(latest, { includePlans: true, includeOther: false });
       }
 
       wx.hideLoading();
@@ -487,7 +487,7 @@ Page({
     state.publishToPublic = val;
     storage.saveState(state);
     this.setData({ publishToPublic: val });
-    storage.pushProfileToServer(state);
+    storage.pushProfileToServer(state, { includePlans: false, includeOther: true });
   },
 
   async submitLogForm() {
@@ -532,7 +532,7 @@ Page({
             mood: logMood
           };
           storage.saveState(latest);
-          storage.pushProfileToServer(latest);
+          storage.pushProfileToServer(latest, { includePlans: true, includeOther: false });
         }
 
         wx.hideLoading();

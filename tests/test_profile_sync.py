@@ -119,10 +119,42 @@ class ProfileSyncTests(unittest.TestCase):
         self.assertEqual(resolved["plans_json"], existing["plans_json"])
         self.assertEqual(resolved["profile_updated_at"], 1_700_000_050_000)
 
-    def test_legacy_client_without_timestamp_still_updates_and_bumps_server_ts(self):
-        existing = self._base_row(profile_updated_at=1_700_000_050_000)
+    def test_legacy_client_without_timestamp_cannot_wipe_nonempty_plans(self):
+        existing = self._base_row(
+            profile_updated_at=1_700_000_050_000,
+            plans_updated_at=1_700_000_050_000,
+        )
 
         resolved, is_stale = resolve_profile_update(
+            existing,
+            nickname=None,
+            avatar_text=None,
+            plans=[],
+            groups=[{"id": "g2", "name": "新群"}],
+            selected_group_id="g2",
+            auto_sync_group_card=None,
+            publish_to_public=None,
+            profile_updated_at=None,
+            today_key="2026-12-08",
+            server_now_ms=1_700_000_060_000,
+        )
+
+        self.assertFalse(is_stale)
+        self.assertTrue(resolved["plans_protected"])
+        self.assertEqual(resolved["plans_json"], existing["plans_json"])
+        self.assertEqual(resolved["plans_updated_at"], 1_700_000_050_000)
+        self.assertEqual(resolved["groups_json"], [{"id": "g2", "name": "新群"}])
+        self.assertEqual(resolved["selected_group_id"], "g2")
+        self.assertEqual(resolved["profile_updated_at"], 1_700_000_060_000)
+
+    def test_nonempty_plans_require_explicit_allow_clear_plans_even_with_newer_ts(self):
+        existing = self._base_row(
+            profile_updated_at=1_700_000_050_000,
+            plans_updated_at=1_700_000_050_000,
+        )
+
+        # 未显式声明 allow_clear_plans=True 时，即便时间戳更新也不允许把非空计划清空
+        blocked, is_stale = resolve_profile_update(
             existing,
             nickname=None,
             avatar_text=None,
@@ -131,14 +163,91 @@ class ProfileSyncTests(unittest.TestCase):
             selected_group_id=None,
             auto_sync_group_card=None,
             publish_to_public=None,
-            profile_updated_at=None,
-            today_key="2026-12-07",
+            profile_updated_at=1_700_000_060_000,
+            plans_updated_at=1_700_000_060_000,
+            allow_clear_plans=False,
+            today_key="2026-12-08",
             server_now_ms=1_700_000_060_000,
+        )
+        self.assertFalse(is_stale)
+        self.assertTrue(blocked["plans_protected"])
+        self.assertEqual(blocked["plans_json"], existing["plans_json"])
+        self.assertEqual(blocked["plans_updated_at"], 1_700_000_050_000)
+
+        # 用户主动删除最后一个计划（allow_clear_plans=True）允许清空
+        cleared, is_stale = resolve_profile_update(
+            existing,
+            nickname=None,
+            avatar_text=None,
+            plans=[],
+            groups=None,
+            selected_group_id=None,
+            auto_sync_group_card=None,
+            publish_to_public=None,
+            profile_updated_at=1_700_000_060_000,
+            plans_updated_at=1_700_000_060_000,
+            allow_clear_plans=True,
+            today_key="2026-12-08",
+            server_now_ms=1_700_000_060_000,
+        )
+        self.assertFalse(is_stale)
+        self.assertFalse(cleared["plans_protected"])
+        self.assertEqual(cleared["plans_json"], [])
+        self.assertEqual(cleared["plans_updated_at"], 1_700_000_060_000)
+
+    def test_group_only_update_never_touches_plans_or_plans_timestamp(self):
+        existing = self._base_row(
+            profile_updated_at=1_700_000_050_000,
+            plans_updated_at=1_700_000_010_000,
+        )
+
+        resolved, is_stale = resolve_profile_update(
+            existing,
+            nickname=None,
+            avatar_text=None,
+            plans=None,
+            groups=[{"id": "g1", "name": "晨跑群"}, {"id": "g2", "name": "夜跑群"}],
+            selected_group_id="g2",
+            auto_sync_group_card=True,
+            publish_to_public=None,
+            profile_updated_at=1_700_000_080_000,
+            today_key="2026-12-08",
+            server_now_ms=1_700_000_080_000,
         )
 
         self.assertFalse(is_stale)
-        self.assertEqual(resolved["plans_json"], [])
-        self.assertEqual(resolved["profile_updated_at"], 1_700_000_060_000)
+        self.assertFalse(resolved["plans_protected"])
+        self.assertEqual(resolved["plans_json"], existing["plans_json"])
+        self.assertEqual(resolved["plans_updated_at"], 1_700_000_010_000)
+        self.assertEqual(resolved["profile_updated_at"], 1_700_000_080_000)
+        self.assertEqual(resolved["selected_group_id"], "g2")
+
+    def test_plan_update_succeeds_independently_of_newer_group_profile_ts(self):
+        existing = self._base_row(
+            profile_updated_at=1_700_000_090_000,
+            plans_updated_at=1_700_000_010_000,
+        )
+        new_plans = [{"id": "p1", "name": "慢跑 5 公里"}, {"id": "p2", "name": "三分化训练"}]
+
+        resolved, is_stale = resolve_profile_update(
+            existing,
+            nickname=None,
+            avatar_text=None,
+            plans=new_plans,
+            groups=None,
+            selected_group_id=None,
+            auto_sync_group_card=None,
+            publish_to_public=None,
+            profile_updated_at=1_700_000_050_000,
+            plans_updated_at=1_700_000_050_000,
+            today_key="2026-12-08",
+            server_now_ms=1_700_000_095_000,
+        )
+
+        self.assertFalse(is_stale)
+        self.assertEqual(resolved["plans_json"], new_plans)
+        self.assertEqual(resolved["plans_updated_at"], 1_700_000_050_000)
+        self.assertEqual(resolved["profile_updated_at"], 1_700_000_090_000)
 
     def test_far_future_client_timestamp_is_clamped(self):
         server_now = 1_700_000_000_000

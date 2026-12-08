@@ -8,7 +8,8 @@ const api = require('./api');
 const STORAGE_KEY = 'LV_DONG_CHECKIN_STATE_V2';
 const HYDRATE_COOLDOWN_MS = 60 * 1000;
 
-let localMutationSeq = 0;
+let localPlanMutationSeq = 0;
+let localOtherMutationSeq = 0;
 let localNicknameSeq = 0;
 let hydrateInFlight = null;
 let lastHydrateAt = 0;
@@ -41,9 +42,13 @@ function createInitialState() {
     selectedGroupId: '',
     autoSyncGroupCard: true,
     groups: [],
-    // 同步元信息：用于多端冲突判定与失败自动补传
+    // 同步元信息：计划与群/偏好拆开追踪，防跨版本升级与冷启动误覆写
     profileUpdatedAt: 0,
-    profileDirty: false
+    plansUpdatedAt: 0,
+    profileDirty: false,
+    plansDirty: false,
+    otherDirty: false,
+    allowClearPlans: false
   };
 }
 
@@ -59,7 +64,15 @@ function normalizeStateShape(raw) {
   state.autoSyncGroupCard = typeof state.autoSyncGroupCard === 'boolean' ? state.autoSyncGroupCard : true;
   state.publishToPublic = typeof state.publishToPublic === 'boolean' ? state.publishToPublic : true;
   state.profileUpdatedAt = Number(state.profileUpdatedAt) > 0 ? Number(state.profileUpdatedAt) : 0;
+  state.plansUpdatedAt = Number(state.plansUpdatedAt) > 0 ? Number(state.plansUpdatedAt) : 0;
   state.profileDirty = Boolean(state.profileDirty);
+  state.plansDirty = (raw && typeof raw.plansDirty === 'boolean')
+    ? raw.plansDirty
+    : Boolean(state.profileDirty && state.plans.length > 0);
+  state.otherDirty = (raw && typeof raw.otherDirty === 'boolean')
+    ? raw.otherDirty
+    : Boolean(state.profileDirty);
+  state.allowClearPlans = Boolean(state.allowClearPlans);
   return state;
 }
 
@@ -121,10 +134,25 @@ function ensureInitialized() {
   return loadState();
 }
 
-function applyServerProfile(state, res, serverTs) {
-  if (Array.isArray(res.plans)) {
-    state.plans = res.plans;
-  }
+function mergeGroupsById(localGroups, serverGroups) {
+  const result = [];
+  const seen = new Set();
+  (Array.isArray(localGroups) ? localGroups : []).forEach(g => {
+    if (g && g.id && !seen.has(g.id)) {
+      seen.add(g.id);
+      result.push(g);
+    }
+  });
+  (Array.isArray(serverGroups) ? serverGroups : []).forEach(g => {
+    if (g && g.id && !seen.has(g.id)) {
+      seen.add(g.id);
+      result.push(g);
+    }
+  });
+  return result;
+}
+
+function applyServerOtherProfile(state, res) {
   if (Array.isArray(res.groups)) {
     state.groups = res.groups;
   }
@@ -137,25 +165,25 @@ function applyServerProfile(state, res, serverTs) {
   if (typeof res.publishToPublic === 'boolean') {
     state.publishToPublic = res.publishToPublic;
   }
-  state.lastActiveDate = dateUtil.getTodayKey();
-  state.profileUpdatedAt = serverTs;
-  state.profileDirty = false;
+  state.otherDirty = false;
 }
 
 /**
  * 静默微信登录并从 PostgreSQL 安全合并该用户的云端数据：
  * - 并发调用自动复用同一请求
  * - await 返回后重新读取最新本地状态，避免覆盖登录期间产生的本地改动
- * - 基于 profileUpdatedAt + profileDirty 决定云端恢复或本地补传
+ * - 计划(plans)与群/偏好(groups/prefs)拆分独立追踪，彻底防止：
+ *   1) 旧版升级(localTs===0)时被云端空 plans 误清空本地计划
+ *   2) 冷启动从群卡片进入时把空 plans 推送覆盖云端计划
  */
 function hydrateFromServer(options) {
-  const force = Boolean(options && options.force);
   if (hydrateInFlight) {
     return hydrateInFlight;
   }
 
   const initialSnap = loadState();
-  const seqBefore = localMutationSeq;
+  const planSeqBefore = localPlanMutationSeq;
+  const otherSeqBefore = localOtherMutationSeq;
   const nickSeqBefore = localNicknameSeq;
 
   const task = (async () => {
@@ -184,43 +212,111 @@ function hydrateFromServer(options) {
       state.checkinDates = mergedDates;
 
       const localTs = Number(state.profileUpdatedAt || 0);
+      const localPlansTs = Number(state.plansUpdatedAt || 0);
       const serverTs = Number(res.profileUpdatedAt || 0);
-      const mutatedDuringAwait = localMutationSeq !== seqBefore;
-      const localHasProfileData = state.plans.length > 0 || state.groups.length > 0;
-      const serverHasProfileData =
-        (Array.isArray(res.plans) && res.plans.length > 0) ||
-        (Array.isArray(res.groups) && res.groups.length > 0);
+      const serverPlans = Array.isArray(res.plans) ? res.plans : [];
+      const serverGroups = Array.isArray(res.groups) ? res.groups : [];
+      const serverPlansTs = Number(
+        res.plansUpdatedAt !== undefined
+          ? res.plansUpdatedAt
+          : (serverPlans.length > 0 ? serverTs : 0)
+      );
+
+      const planMutatedDuringAwait = localPlanMutationSeq !== planSeqBefore;
+      const otherMutatedDuringAwait = localOtherMutationSeq !== otherSeqBefore;
+      const localHasPlans = state.plans.length > 0;
+      const serverHasPlans = serverPlans.length > 0;
+      const localHasGroups = state.groups.length > 0;
+      const serverHasGroups = serverGroups.length > 0;
+
+      // 旧版(v1)升级保护：本地从未记录过时间戳且本地已有计划、云端为空时，严禁用空计划覆盖本地
+      const isLegacyLocalPlansUpgrade =
+        localTs === 0 && localPlansTs === 0 && localHasPlans && !serverHasPlans;
+      const effectiveLocalPlansTs = localPlansTs > 0 ? localPlansTs : (localHasPlans ? localTs : 0);
 
       let shouldPushLocal = false;
 
-      if (mutatedDuringAwait) {
-        // 登录请求在途时用户做了编辑：保留本地最新编辑并补传云端
-        state.profileDirty = true;
+      // 1. 独立对账 plans
+      if (planMutatedDuringAwait) {
+        state.plansDirty = true;
         shouldPushLocal = true;
-      } else if (state.profileDirty) {
-        if (serverTs > localTs) {
-          // 另一端有更新的保存：采纳云端最新状态
-          applyServerProfile(state, res, serverTs);
+      } else if (isLegacyLocalPlansUpgrade) {
+        const nextTs = Math.max(Date.now(), serverTs + 1, serverPlansTs + 1);
+        state.plansUpdatedAt = nextTs;
+        state.profileUpdatedAt = Math.max(state.profileUpdatedAt, nextTs);
+        state.plansDirty = true;
+        state.allowClearPlans = false;
+        shouldPushLocal = true;
+      } else if (state.plansDirty) {
+        if (serverPlansTs > effectiveLocalPlansTs && (serverHasPlans || localPlansTs > 0)) {
+          state.plans = serverPlans;
+          state.plansUpdatedAt = serverPlansTs;
+          state.plansDirty = false;
+          state.allowClearPlans = false;
         } else {
-          // 本地有未同步成功的新改动：保留本地并立即重试上传
+          shouldPushLocal = true;
+        }
+      } else if (serverPlansTs === 0 && localHasPlans && !serverHasPlans) {
+        // 云端尚未写过计划但本地有计划：保留本地并补传云端
+        const nextTs = Math.max(Date.now(), effectiveLocalPlansTs + 1, serverTs + 1);
+        state.plansUpdatedAt = nextTs;
+        state.profileUpdatedAt = Math.max(state.profileUpdatedAt, nextTs);
+        state.plansDirty = true;
+        state.allowClearPlans = false;
+        shouldPushLocal = true;
+      } else if (serverPlansTs > effectiveLocalPlansTs) {
+        state.plans = serverPlans;
+        state.plansUpdatedAt = serverPlansTs;
+        state.plansDirty = false;
+        state.allowClearPlans = false;
+      } else if (serverPlansTs > 0 && serverPlansTs === effectiveLocalPlansTs) {
+        // 同版本同步：采纳服务端按北京时间归一化与今日打卡对账后的最新状态
+        state.plans = serverPlans;
+        state.plansUpdatedAt = serverPlansTs;
+        state.plansDirty = false;
+      } else if (serverPlansTs === 0 && !localHasPlans && serverHasPlans) {
+        state.plans = serverPlans;
+        state.plansUpdatedAt = serverPlansTs;
+      } else if (effectiveLocalPlansTs > serverPlansTs && localHasPlans) {
+        state.plansDirty = true;
+        shouldPushLocal = true;
+      }
+
+      // 2. 独立对账 groups 与偏好设置
+      if (otherMutatedDuringAwait) {
+        if (serverHasGroups) {
+          state.groups = mergeGroupsById(state.groups, serverGroups);
+        }
+        state.otherDirty = true;
+        shouldPushLocal = true;
+      } else if (state.otherDirty) {
+        if (serverTs > localTs) {
+          applyServerOtherProfile(state, res);
+        } else {
+          if (serverHasGroups) {
+            state.groups = mergeGroupsById(state.groups, serverGroups);
+          }
           shouldPushLocal = true;
         }
       } else if (serverTs > localTs) {
-        // 云端版本更新（或新设备/清缓存后 localTs === 0）
-        applyServerProfile(state, res, serverTs);
+        applyServerOtherProfile(state, res);
       } else if (serverTs > 0 && serverTs === localTs) {
-        // 同版本同步：采纳服务端按北京时间归一化与今日打卡对账后的最新状态
-        applyServerProfile(state, res, serverTs);
-      } else if (serverTs === 0 && localHasProfileData) {
-        // 旧版升级过渡：本地已有数据但云端还是空的，立即补传云端
+        applyServerOtherProfile(state, res);
+      } else if (serverTs === 0 && localHasGroups && !serverHasGroups) {
         state.profileUpdatedAt = Math.max(Date.now(), localTs + 1);
-        state.profileDirty = true;
+        state.otherDirty = true;
         shouldPushLocal = true;
-      } else if (serverTs === 0 && !localHasProfileData && serverHasProfileData) {
-        applyServerProfile(state, res, serverTs);
-      } else if (localTs > serverTs && localHasProfileData) {
-        state.profileDirty = true;
+      } else if (serverTs === 0 && !localHasGroups && serverHasGroups) {
+        applyServerOtherProfile(state, res);
+      } else if (localTs > serverTs && localHasGroups) {
+        state.otherDirty = true;
         shouldPushLocal = true;
+      }
+
+      state.lastActiveDate = dateUtil.getTodayKey();
+      state.profileDirty = Boolean(state.plansDirty || state.otherDirty);
+      if (!state.profileDirty) {
+        state.profileUpdatedAt = Math.max(state.profileUpdatedAt, serverTs, state.plansUpdatedAt);
       }
 
       saveState(state);
@@ -271,38 +367,82 @@ function _scheduleProfilePush() {
       do {
         pushRequestedAgain = false;
         const latest = loadState();
-        if (!latest.profileDirty) break;
+        const sendPlans = Boolean(latest.plansDirty);
+        const sendOther = Boolean(latest.otherDirty);
+        if (!sendPlans && !sendOther) {
+          if (latest.profileDirty) {
+            latest.profileDirty = false;
+            saveState(latest);
+          }
+          break;
+        }
 
         let targetTs = Number(latest.profileUpdatedAt || 0);
         if (targetTs <= 0) {
           targetTs = Date.now();
           latest.profileUpdatedAt = targetTs;
-          saveState(latest);
         }
+        let targetPlansTs = Number(latest.plansUpdatedAt || 0);
+        if (sendPlans && targetPlansTs <= 0) {
+          targetPlansTs = targetTs;
+          latest.plansUpdatedAt = targetPlansTs;
+        }
+        saveState(latest);
 
         const openid = await api.ensureOpenid();
         if (!openid) {
-          // 留存 profileDirty=true，待下次联网/登录成功后自动补传
+          // 留存 dirty 标记，待下次联网/登录成功后自动补传
           break;
         }
 
-        const res = await api.syncUserProfile({
+        const payload = {
           openid,
-          plans: latest.plans,
-          groups: latest.groups,
-          selectedGroupId: latest.selectedGroupId,
-          autoSyncGroupCard: latest.autoSyncGroupCard,
-          publishToPublic: latest.publishToPublic,
           profileUpdatedAt: targetTs
-        });
+        };
+        if (sendPlans) {
+          payload.plans = latest.plans;
+          payload.plansUpdatedAt = targetPlansTs;
+          if (latest.plans.length === 0 && latest.allowClearPlans) {
+            payload.allowClearPlans = true;
+          }
+        }
+        if (sendOther) {
+          payload.groups = latest.groups;
+          payload.selectedGroupId = latest.selectedGroupId;
+          payload.autoSyncGroupCard = latest.autoSyncGroupCard;
+          payload.publishToPublic = latest.publishToPublic;
+        }
+
+        const res = await api.syncUserProfile(payload);
 
         const after = loadState();
         const serverTs = Number((res && res.profileUpdatedAt) || targetTs);
+        const serverPlansTs = Number((res && res.plansUpdatedAt) || targetPlansTs);
+
+        if (res && res.plansProtected) {
+          // 服务端触发了非显式空计划保护：重新拉取云端计划对齐，防止本地与云端分叉
+          if (Number(after.plansUpdatedAt || 0) <= targetPlansTs) {
+            after.plansDirty = false;
+            after.allowClearPlans = false;
+          }
+          if (sendOther && Number(after.profileUpdatedAt || 0) <= targetTs) {
+            after.otherDirty = false;
+          }
+          after.profileDirty = Boolean(after.plansDirty || after.otherDirty);
+          saveState(after);
+          hydrateFromServer({ force: true });
+          continue;
+        }
 
         if (res && res.stale) {
           // 服务端已有其他设备提交的更新版本：若本地无更新编辑则重新拉取对齐
-          if (Number(after.profileUpdatedAt || 0) <= targetTs) {
+          const hasNewerPlan = sendPlans && Number(after.plansUpdatedAt || 0) > targetPlansTs;
+          const hasNewerOther = sendOther && Number(after.profileUpdatedAt || 0) > targetTs;
+          if (!hasNewerPlan && !hasNewerOther) {
+            after.plansDirty = false;
+            after.otherDirty = false;
             after.profileDirty = false;
+            after.allowClearPlans = false;
             saveState(after);
             hydrateFromServer({ force: true });
           } else {
@@ -311,11 +451,24 @@ function _scheduleProfilePush() {
           continue;
         }
 
-        if (Number(after.profileUpdatedAt || 0) <= targetTs) {
-          after.profileUpdatedAt = Math.max(targetTs, serverTs);
-          after.profileDirty = false;
-          saveState(after);
-        } else {
+        if (sendPlans && Number(after.plansUpdatedAt || 0) <= targetPlansTs) {
+          after.plansUpdatedAt = Math.max(targetPlansTs, serverPlansTs);
+          after.plansDirty = false;
+          after.allowClearPlans = false;
+        }
+        if (sendOther && Number(after.profileUpdatedAt || 0) <= targetTs) {
+          after.otherDirty = false;
+        }
+        after.profileUpdatedAt = Math.max(
+          Number(after.profileUpdatedAt || 0),
+          targetTs,
+          serverTs,
+          Number(after.plansUpdatedAt || 0)
+        );
+        after.profileDirty = Boolean(after.plansDirty || after.otherDirty);
+        saveState(after);
+
+        if (after.profileDirty) {
           // 上传在途时又有新编辑，继续推下一轮
           pushRequestedAgain = true;
         }
@@ -335,7 +488,7 @@ function _scheduleProfilePush() {
  */
 function flushPendingProfileSync() {
   const state = loadState();
-  if (!state.profileDirty) {
+  if (!state.profileDirty && !state.plansDirty && !state.otherDirty) {
     return Promise.resolve();
   }
   return _scheduleProfilePush();
@@ -343,33 +496,49 @@ function flushPendingProfileSync() {
 
 /**
  * 同步用户的计划、群偏好等配置到 PostgreSQL：
- * - 同步阶段立即更新 profileUpdatedAt 并置 profileDirty=true
- * - 串行化上传并在失败时保留脏标记供下次补传
+ * - 支持按部分字段(includePlans / includeOther)增量标记，群绑定等操作绝不携带 plans
+ * - 只有用户主动删空计划时才透传 allowClearPlans: true
  */
-function pushProfileToServer(stateOverride) {
+function pushProfileToServer(stateOverride, options) {
+  const opts = options || {};
+  const includePlans = opts.includePlans !== false;
+  const includeOther = opts.includeOther !== false;
+
   const latest = loadState();
   const source = stateOverride || latest;
   const prevTs = Math.max(
     Number(latest.profileUpdatedAt || 0),
-    Number(source.profileUpdatedAt || 0)
+    Number(source.profileUpdatedAt || 0),
+    Number(latest.plansUpdatedAt || 0),
+    Number(source.plansUpdatedAt || 0)
   );
   const nextTs = Math.max(Date.now(), prevTs + 1);
 
-  localMutationSeq += 1;
+  if (includePlans) {
+    localPlanMutationSeq += 1;
+    latest.plans = Array.isArray(source.plans) ? source.plans : latest.plans;
+    latest.plansUpdatedAt = nextTs;
+    latest.plansDirty = true;
+    latest.allowClearPlans = latest.plans.length === 0 ? Boolean(opts.allowClearPlans) : false;
+  }
 
-  latest.plans = Array.isArray(source.plans) ? source.plans : latest.plans;
-  latest.groups = Array.isArray(source.groups) ? source.groups : latest.groups;
-  latest.selectedGroupId = typeof source.selectedGroupId === 'string'
-    ? source.selectedGroupId
-    : latest.selectedGroupId;
-  latest.autoSyncGroupCard = typeof source.autoSyncGroupCard === 'boolean'
-    ? source.autoSyncGroupCard
-    : latest.autoSyncGroupCard;
-  latest.publishToPublic = typeof source.publishToPublic === 'boolean'
-    ? source.publishToPublic
-    : latest.publishToPublic;
-  latest.profileUpdatedAt = nextTs;
-  latest.profileDirty = true;
+  if (includeOther) {
+    localOtherMutationSeq += 1;
+    latest.groups = Array.isArray(source.groups) ? source.groups : latest.groups;
+    latest.selectedGroupId = typeof source.selectedGroupId === 'string'
+      ? source.selectedGroupId
+      : latest.selectedGroupId;
+    latest.autoSyncGroupCard = typeof source.autoSyncGroupCard === 'boolean'
+      ? source.autoSyncGroupCard
+      : latest.autoSyncGroupCard;
+    latest.publishToPublic = typeof source.publishToPublic === 'boolean'
+      ? source.publishToPublic
+      : latest.publishToPublic;
+    latest.otherDirty = true;
+  }
+
+  latest.profileUpdatedAt = Math.max(nextTs, Number(latest.profileUpdatedAt || 0), Number(latest.plansUpdatedAt || 0));
+  latest.profileDirty = Boolean(latest.plansDirty || latest.otherDirty);
   saveState(latest);
 
   return _scheduleProfilePush();
@@ -382,7 +551,7 @@ function pushProfileToServer(stateOverride) {
  */
 function onAppShow() {
   const state = loadState();
-  if (state.profileDirty) {
+  if (state.profileDirty || state.plansDirty || state.otherDirty) {
     flushPendingProfileSync();
   }
   if (!hydrateInFlight && Date.now() - lastHydrateAt >= HYDRATE_COOLDOWN_MS) {
@@ -453,7 +622,7 @@ function importStarterPlans() {
   ];
   state.plans = [...starter, ...state.plans];
   saveState(state);
-  pushProfileToServer(state);
+  pushProfileToServer(state, { includePlans: true, includeOther: false });
   return state;
 }
 
@@ -497,7 +666,7 @@ function bindIncomingGroupCard({ groupId, groupName, activityId, roomLimit }) {
 
   state.selectedGroupId = group.id;
   saveState(state);
-  pushProfileToServer(state);
+  pushProfileToServer(state, { includePlans: false, includeOther: true });
   return group;
 }
 
@@ -594,7 +763,7 @@ function markDailyCardSent(groupId) {
     lastSyncTime: dateUtil.getCurrentTimeStr()
   };
   saveState(state);
-  pushProfileToServer(state);
+  pushProfileToServer(state, { includePlans: false, includeOther: true });
   return group;
 }
 
@@ -666,7 +835,7 @@ async function submitCheckin(record) {
 
   saveState(state);
   if (groupUpdated) {
-    pushProfileToServer(state);
+    pushProfileToServer(state, { includePlans: false, includeOther: true });
   }
 
   return {
@@ -724,7 +893,7 @@ async function createGroup(name, roomLimit) {
   state.groups.unshift(newGroup);
   state.selectedGroupId = newGroup.id;
   saveState(state);
-  pushProfileToServer(state);
+  pushProfileToServer(state, { includePlans: false, includeOther: true });
   return newGroup;
 }
 

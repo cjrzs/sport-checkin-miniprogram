@@ -93,6 +93,8 @@ class UserProfileSyncRequest(BaseModel):
     autoSyncGroupCard: Optional[bool] = None
     publishToPublic: Optional[bool] = None
     profileUpdatedAt: Optional[int] = None
+    plansUpdatedAt: Optional[int] = None
+    allowClearPlans: Optional[bool] = None
 
 
 class PrepareCardRequest(BaseModel):
@@ -170,7 +172,7 @@ def wechat_login(req: WechatLoginRequest) -> Dict[str, Any]:
                 SET updated_at = NOW()
                 RETURNING openid, nickname, avatar_text, plans_json, groups_json,
                           plans_date_key, selected_group_id, auto_sync_group_card,
-                          publish_to_public, profile_updated_at
+                          publish_to_public, profile_updated_at, plans_updated_at
                 """,
                 (openid, default_name, default_avatar),
             )
@@ -268,6 +270,7 @@ def wechat_login(req: WechatLoginRequest) -> Dict[str, Any]:
         "autoSyncGroupCard": bool(user_row["auto_sync_group_card"]),
         "publishToPublic": bool(user_row["publish_to_public"]),
         "profileUpdatedAt": normalize_timestamp_ms(user_row.get("profile_updated_at")),
+        "plansUpdatedAt": normalize_timestamp_ms(user_row.get("plans_updated_at")),
         "plansDateKey": today_key,
         "checkinDates": dates,
     }
@@ -321,6 +324,8 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
                 auto_sync_group_card=req.autoSyncGroupCard,
                 publish_to_public=req.publishToPublic,
                 profile_updated_at=req.profileUpdatedAt,
+                plans_updated_at=req.plansUpdatedAt,
+                allow_clear_plans=bool(req.allowClearPlans),
                 today_key=format_date_key(get_beijing_today()),
             )
 
@@ -336,6 +341,7 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
                     auto_sync_group_card = %s,
                     publish_to_public = %s,
                     profile_updated_at = %s,
+                    plans_updated_at = %s,
                     updated_at = NOW()
                 WHERE openid = %s
                 """,
@@ -349,6 +355,7 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
                     resolved["auto_sync_group_card"],
                     resolved["publish_to_public"],
                     resolved["profile_updated_at"],
+                    resolved["plans_updated_at"],
                     openid,
                 ),
             )
@@ -356,7 +363,9 @@ def sync_user_profile(req: UserProfileSyncRequest) -> Dict[str, Any]:
     return {
         "ok": True,
         "stale": is_stale,
+        "plansProtected": bool(resolved.get("plans_protected")),
         "profileUpdatedAt": resolved["profile_updated_at"],
+        "plansUpdatedAt": resolved["plans_updated_at"],
         "user": {"name": resolved["nickname"], "avatarText": resolved["avatar_text"]},
     }
 
